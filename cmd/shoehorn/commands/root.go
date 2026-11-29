@@ -6,6 +6,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/shoehorn-dev/shoehorn-cli/pkg/config"
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/logging"
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/tui"
 	"github.com/spf13/cobra"
@@ -53,11 +54,17 @@ Use it to authenticate, manage workflows, and interact with the Forge service.`,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		// Usage is for flag errors, which happen before this hook.
 		cmd.SilenceUsage = true
+		applyConfigFlags(cmd)
 		if noInteractive {
 			tui.SetPlainMode(true)
 		}
 		// Initialize structured logger (writes to stderr, silent unless --debug)
 		Logger = logging.New(debug || logging.IsDebug())
+		Logger.Debug("config",
+			zap.String("path", config.Path()),
+			zap.String("path_source", config.PathSource()),
+			zap.String("profile_flag", config.ProfileOverride()),
+		)
 
 		// Create a signal-aware context so Ctrl+C cancels in-flight API calls
 		// instead of leaving them running until the HTTP timeout expires.
@@ -65,6 +72,18 @@ Use it to authenticate, manage workflows, and interact with the Forge service.`,
 		cmd.SetContext(ctx)
 		cobra.OnFinalize(cancel)
 	},
+}
+
+// applyConfigFlags hands --config and --profile to the config package. A flag
+// left at its default changes nothing, so SHOEHORN_CONFIG and the file's own
+// current_profile still apply.
+func applyConfigFlags(cmd *cobra.Command) {
+	config.SetPath(cfgFile)
+	if cmd.Flags().Changed("profile") {
+		config.SetProfileOverride(profile)
+	} else {
+		config.SetProfileOverride("")
+	}
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
@@ -79,8 +98,8 @@ func RootCmd() *cobra.Command {
 
 func init() {
 	// Global flags
-	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $HOME/.shoehorn/config.yaml)")
-	rootCmd.PersistentFlags().StringVar(&profile, "profile", "default", "authentication profile to use")
+	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $HOME/.shoehorn/config.yaml, or $SHOEHORN_CONFIG)")
+	rootCmd.PersistentFlags().StringVar(&profile, "profile", "", "profile to use for this command (default is the config file's current profile)")
 	rootCmd.PersistentFlags().BoolVarP(&noInteractive, "no-interactive", "I", false, "disable interactive mode (force plain output)")
 	rootCmd.PersistentFlags().BoolVarP(&interactive, "interactive", "i", false, "enable interactive table mode")
 	rootCmd.PersistentFlags().StringVarP(&outputFormat, "output", "o", "", "output format (table|json|yaml)")

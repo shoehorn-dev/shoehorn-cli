@@ -4,16 +4,43 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 )
+
+// EnvConfigPath names the environment variable that sets the config file path.
+const EnvConfigPath = "SHOEHORN_CONFIG"
+
+// pathOverride is the --config flag; profileOverride is the --profile flag.
+var (
+	pathOverride    string
+	profileOverride string
+)
+
+// SetPath makes every later Load and Save use this file. Empty clears it.
+func SetPath(path string) { pathOverride = path }
+
+// SetProfileOverride selects a profile for this process without changing the
+// file's current_profile. Empty clears it.
+func SetProfileOverride(name string) { profileOverride = name }
+
+// ProfileOverride returns the --profile value, empty when the flag is unset.
+func ProfileOverride() string { return profileOverride }
 
 // Config represents the CLI configuration
 type Config struct {
 	Version        string              `yaml:"version"`
 	CurrentProfile string              `yaml:"current_profile"`
 	Profiles       map[string]*Profile `yaml:"profiles"`
+
+	// storedCurrentProfile is current_profile as the file has it, kept so a
+	// --profile selection is not written back as the new default.
+	storedCurrentProfile string
+	// profileSelected is set when --profile picked the profile for this command.
+	profileSelected bool
 }
 
 // Profile represents an authentication profile
@@ -42,8 +69,25 @@ type User struct {
 	TenantID string `yaml:"tenant_id,omitempty"`
 }
 
+// PathSource says where the config path comes from: flag, env or default.
+func PathSource() string {
+	if pathOverride != "" {
+		return "flag"
+	}
+	if os.Getenv(EnvConfigPath) != "" {
+		return "env"
+	}
+	return "default"
+}
+
 // GetConfigPath returns the path to the config file
 func GetConfigPath() (string, error) {
+	if pathOverride != "" {
+		return pathOverride, nil
+	}
+	if env := os.Getenv(EnvConfigPath); env != "" {
+		return env, nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("get home dir: %w", err)
@@ -53,13 +97,11 @@ func GetConfigPath() (string, error) {
 
 // EnsureConfigDir creates the config directory if it doesn't exist
 func EnsureConfigDir() error {
-	home, err := os.UserHomeDir()
+	configPath, err := GetConfigPath()
 	if err != nil {
-		return fmt.Errorf("get home dir: %w", err)
+		return err
 	}
-
-	configDir := filepath.Join(home, ".shoehorn")
-	return os.MkdirAll(configDir, 0700)
+	return os.MkdirAll(filepath.Dir(configPath), 0700)
 }
 
 // Load reads the config file
@@ -71,7 +113,7 @@ func Load() (*Config, error) {
 
 	// If config doesn't exist, return default config
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-		return &Config{
+		cfg := &Config{
 			Version:        "1.0",
 			CurrentProfile: "default",
 			Profiles: map[string]*Profile{
@@ -80,7 +122,13 @@ func Load() (*Config, error) {
 					Server: "http://localhost:8080",
 				},
 			},
-		}, nil
+		}
+		cfg.selectProfile()
+		return cfg, nil
+	}
+
+	if info, err := os.Stat(configPath); err == nil && info.IsDir() {
+		return nil, fmt.Errorf("%s is a directory: --config and %s take the path to a file", configPath, EnvConfigPath)
 	}
 
 	// Check file permissions - warn if world/group-readable (contains tokens)
@@ -100,7 +148,18 @@ func Load() (*Config, error) {
 		cfg.Profiles = make(map[string]*Profile)
 	}
 
+	cfg.selectProfile()
 	return &cfg, nil
+}
+
+// selectProfile applies the --profile override in memory and remembers what
+// the file said.
+func (c *Config) selectProfile() {
+	c.storedCurrentProfile = c.CurrentProfile
+	if profileOverride != "" {
+		c.CurrentProfile = profileOverride
+		c.profileSelected = true
+	}
 }
 
 // Save writes the config file atomically (write-to-temp-then-rename)
@@ -115,20 +174,44 @@ func (c *Config) Save() error {
 		return fmt.Errorf("get config path: %w", err)
 	}
 
-	data, err := yaml.Marshal(c)
+	onDisk := *c
+	if c.profileSelected {
+		onDisk.CurrentProfile = c.storedCurrentProfile
+	}
+	data, err := yaml.Marshal(&onDisk)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
 
-	// Write to a temp file in the same directory, then rename for atomicity.
-	tmpPath := configPath + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0600); err != nil {
-		return fmt.Errorf("write temp config: %w", err)
+	// Temp file in the same directory, then rename for atomicity. The name is
+	// random and the create exclusive: --config can point at a shared directory.
+	tmp, err := os.CreateTemp(filepath.Dir(configPath), ".shoehorn-config-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp config: %w", err)
+	}
+	tmpPath := tmp.Name()
+	if err := writeTempConfig(tmp, data); err != nil {
+		os.Remove(tmpPath)
+		return err
 	}
 	if err := os.Rename(tmpPath, configPath); err != nil {
-		// Clean up temp file on rename failure
 		os.Remove(tmpPath)
 		return fmt.Errorf("rename config: %w", err)
+	}
+	return nil
+}
+
+func writeTempConfig(tmp *os.File, data []byte) error {
+	if err := tmp.Chmod(0600); err != nil {
+		tmp.Close()
+		return fmt.Errorf("restrict temp config: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write temp config: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp config: %w", err)
 	}
 	return nil
 }
@@ -137,9 +220,28 @@ func (c *Config) Save() error {
 func (c *Config) GetCurrentProfile() (*Profile, error) {
 	profile, ok := c.Profiles[c.CurrentProfile]
 	if !ok {
-		return nil, fmt.Errorf("profile '%s' not found", c.CurrentProfile)
+		names := make([]string, 0, len(c.Profiles))
+		for name := range c.Profiles {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		return nil, fmt.Errorf("profile %q isn't in %s. Profiles: %s", c.CurrentProfile, configPathForMessage(), strings.Join(names, ", "))
 	}
 	return profile, nil
+}
+
+// configPathForMessage is the config path for an error message.
+func configPathForMessage() string {
+	path, err := GetConfigPath()
+	if err != nil {
+		return "the config file"
+	}
+	return path
+}
+
+// Path returns the config file path for messages.
+func Path() string {
+	return configPathForMessage()
 }
 
 // SetProfile updates or creates a profile

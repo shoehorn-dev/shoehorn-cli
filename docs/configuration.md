@@ -2,7 +2,7 @@
 
 ## Config File
 
-Location: `~/.shoehorn/config.yaml`
+Location: `~/.shoehorn/config.yaml`, or the path in `SHOEHORN_CONFIG` or `--config`.
 
 ```yaml
 version: "1.0"
@@ -38,7 +38,9 @@ profiles:
 shoehorn --profile prod auth login --server https://api.shoehorn.dev --token shp_prod_xxx
 shoehorn --profile staging auth login --server https://staging.shoehorn.dev --token shp_stg_xxx
 
-# Use a specific profile for any command
+# Use a specific profile for any command. Without --profile, commands use
+# current_profile from the config file, which --profile never changes.
+# To change the default, edit current_profile in the config file.
 shoehorn --profile prod get entities
 shoehorn --profile staging forge molds list
 ```
@@ -53,8 +55,8 @@ All commands accept these flags:
 | `--no-interactive` | `-I` | `false` | Disable TUI, force plain text output |
 | `--interactive` | `-i` | `false` | Force interactive TUI mode |
 | `--debug` | | `false` | Enable debug logging to stderr |
-| `--profile` | | `default` | Auth profile to use |
-| `--config` | | `~/.shoehorn/config.yaml` | Config file path |
+| `--profile` | | the config file's `current_profile` | Profile to use for this command. It doesn't change `current_profile` |
+| `--config` | | `~/.shoehorn/config.yaml` | Config file path. `SHOEHORN_CONFIG` sets it too, and the flag wins over the variable |
 
 Debug logging can also be enabled with `SHOEHORN_DEBUG=1`.
 

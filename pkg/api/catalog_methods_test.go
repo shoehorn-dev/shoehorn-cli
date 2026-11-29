@@ -1026,3 +1026,39 @@ func TestConvertManifest_Success(t *testing.T) {
 		t.Error("expected non-empty content")
 	}
 }
+
+// A mistyped --profile must say the profile is unknown, not ask for a login.
+func TestNewClientFromConfig_UnknownProfile(t *testing.T) {
+	orig := loadConfig
+	loadConfig = func() (*config.Config, error) {
+		return &config.Config{
+			CurrentProfile: "prdo",
+			Profiles:       map[string]*config.Profile{"prod": {Name: "prod"}},
+		}, nil
+	}
+	defer func() { loadConfig = orig }()
+
+	_, err := NewClientFromConfig()
+	if err == nil || errors.Is(err, ErrNotAuthenticated) {
+		t.Fatalf("err = %v, want an unknown-profile error", err)
+	}
+	if !strings.Contains(err.Error(), `"prdo"`) {
+		t.Errorf("error %q does not name the profile", err)
+	}
+}
+
+func TestNewClientFromConfig_NotAuthenticatedNamesTheProfile(t *testing.T) {
+	orig := loadConfig
+	loadConfig = func() (*config.Config, error) {
+		return &config.Config{
+			CurrentProfile: "qa",
+			Profiles:       map[string]*config.Profile{"qa": {Name: "qa"}},
+		}, nil
+	}
+	defer func() { loadConfig = orig }()
+
+	_, err := NewClientFromConfig()
+	if !errors.Is(err, ErrNotAuthenticated) || !strings.Contains(err.Error(), `"qa"`) {
+		t.Errorf("err = %v, want ErrNotAuthenticated naming the profile", err)
+	}
+}
