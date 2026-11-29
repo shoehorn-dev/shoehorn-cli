@@ -179,6 +179,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body, result a
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		c.logger.Debug("HTTP request failed",
+			zap.String("server", c.baseURL),
 			zap.String("method", method),
 			zap.String("path", path),
 			zap.Duration("duration", time.Since(start)),
@@ -200,6 +201,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body, result a
 	// Log the response
 	duration := time.Since(start)
 	c.logger.Debug("HTTP response",
+		zap.String("server", c.baseURL),
 		zap.String("method", method),
 		zap.String("path", path),
 		zap.Int("status", resp.StatusCode),
@@ -310,12 +312,13 @@ func NewClientFromConfig(opts ...func(*Client)) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
-	if !cfg.IsAuthenticated() {
-		return nil, fmt.Errorf("%w — run: shoehorn auth login --token <PAT>", ErrNotAuthenticated)
-	}
 	profile, err := cfg.GetCurrentProfile()
 	if err != nil {
-		return nil, fmt.Errorf("get profile: %w", err)
+		return nil, err
+	}
+	if !cfg.IsAuthenticated() {
+		return nil, fmt.Errorf("%w: profile %q in %s has no token. Run: shoehorn auth login --token <PAT>",
+			ErrNotAuthenticated, cfg.CurrentProfile, config.Path())
 	}
 	c := NewClient(profile.Server)
 	c.SetToken(profile.Auth.AccessToken)
