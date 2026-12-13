@@ -42,7 +42,7 @@ func runGetK8s(cmd *cobra.Command, args []string) error {
 	rows := make([][]string, len(agents))
 	for i, a := range agents {
 		rows[i] = []string{
-			a.ClusterName, a.Status, a.Version, a.LastSeen,
+			a.ClusterName, emptyDash(a.Name), a.Status, a.LastSeen,
 			emptyDash(a.Environment), emptyDash(a.Provider), emptyDash(a.Region), fmt.Sprintf("%d", a.NodeCount),
 		}
 	}
@@ -50,8 +50,8 @@ func runGetK8s(cmd *cobra.Command, args []string) error {
 	if mode == ui.ModeInteractive {
 		tuiCols := []table.Column{
 			{Title: "Cluster", Width: 30},
+			{Title: "Name", Width: 24},
 			{Title: "Status", Width: 14},
-			{Title: "Version", Width: 14},
 			{Title: "Last Seen", Width: 20},
 			{Title: "Environment", Width: 12},
 			{Title: "Provider", Width: 10},
@@ -62,7 +62,7 @@ func runGetK8s(cmd *cobra.Command, args []string) error {
 		for j, a := range agents {
 			status := tui.StatusColor(a.Status).Render(a.Status)
 			tuiRows[j] = table.Row{
-				a.ClusterName, status, a.Version, a.LastSeen,
+				a.ClusterName, emptyDash(a.Name), status, a.LastSeen,
 				emptyDash(a.Environment), emptyDash(a.Provider), emptyDash(a.Region), fmt.Sprintf("%d", a.NodeCount),
 			}
 		}
@@ -75,7 +75,7 @@ func runGetK8s(cmd *cobra.Command, args []string) error {
 	}
 
 	return ui.RenderListResult(mode, agents, ui.ListConfig{
-		Columns:  []string{"Cluster", "Status", "Version", "Last Seen", "Environment", "Provider", "Region", "Nodes"},
+		Columns:  []string{"Cluster", "Name", "Status", "Last Seen", "Environment", "Provider", "Region", "Nodes"},
 		Rows:     rows,
 		EmptyMsg: "No Kubernetes agents found",
 	})
