@@ -211,3 +211,25 @@ owner:
 		t.Errorf("got %d resources, want 1 (empty docs should be skipped)", len(resources))
 	}
 }
+
+// diff compares tier and lifecycle, so Parse has to read them.
+func TestParse_ReadsTierAndLifecycle(t *testing.T) {
+	doc := `schemaVersion: 1
+service:
+  id: checkout
+  name: Checkout
+  type: service
+  tier: high
+lifecycle: production
+`
+	resources, err := Parse(strings.NewReader(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resources) != 1 {
+		t.Fatalf("got %d resources, want 1", len(resources))
+	}
+	if resources[0].Tier != "high" || resources[0].Lifecycle != "production" {
+		t.Errorf("Tier = %q, Lifecycle = %q, want high and production", resources[0].Tier, resources[0].Lifecycle)
+	}
+}

@@ -106,12 +106,17 @@ func runGetUser(cmd *cobra.Command, args []string) error {
 	teams := strings.Join(user.Teams, ", ")
 	roles := strings.Join(user.Roles, ", ")
 
+	identity := []tui.Field{
+		{Label: "ID", Value: user.ID},
+		{Label: "Email", Value: user.Email},
+	}
+	if user.ProviderID != "" {
+		identity = append(identity, tui.Field{Label: "Provider ID", Value: user.ProviderID})
+	}
+
 	fmt.Println(tui.RenderDetail(user.Name, []tui.DetailSection{
 		{
-			Fields: []tui.Field{
-				{Label: "ID", Value: user.ID},
-				{Label: "Email", Value: user.Email},
-			},
+			Fields: identity,
 		},
 		{
 			Title: "Access",
