@@ -99,7 +99,7 @@ shoehorn get users --output json
 
 ## `get user`
 
-Detail for a specific user: groups, teams, roles.
+Detail for a specific user: role bundles, groups, teams, roles.
 
 ```bash
 shoehorn get user <user-id>

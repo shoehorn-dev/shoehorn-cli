@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -145,5 +146,28 @@ func TestGetUser_NoProviderIDWhenTheIDsAgree(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "provider_id") {
 		t.Errorf("json carries an empty provider_id: %s", raw)
+	}
+}
+
+// get user showed no access at all for someone whose roles come from a bundle:
+// the API names the bundles, and the client dropped them.
+func TestGetUser_ListsBundles(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"id": "u-1", "username": "bob",
+			"bundles": []map[string]any{
+				{"id": "b-1", "name": "developer", "displayName": "Developer"},
+				{"id": "b-2", "name": "on-call"},
+			},
+		})
+	}))
+	defer ts.Close()
+
+	u, err := newTestClient(ts).GetUser(context.Background(), "u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Developer", "on-call"}; !slices.Equal(u.Bundles, want) {
+		t.Errorf("Bundles = %v, want %v", u.Bundles, want)
 	}
 }

@@ -102,10 +102,6 @@ func runGetUser(cmd *cobra.Command, args []string) error {
 		return ui.RenderYAML(user)
 	}
 
-	groups := strings.Join(user.Groups, ", ")
-	teams := strings.Join(user.Teams, ", ")
-	roles := strings.Join(user.Roles, ", ")
-
 	identity := []tui.Field{
 		{Label: "ID", Value: user.ID},
 		{Label: "Email", Value: user.Email},
@@ -119,13 +115,19 @@ func runGetUser(cmd *cobra.Command, args []string) error {
 			Fields: identity,
 		},
 		{
-			Title: "Access",
-			Fields: []tui.Field{
-				{Label: "Groups", Value: groups},
-				{Label: "Teams", Value: teams},
-				{Label: "Roles", Value: roles},
-			},
+			Title:  "Access",
+			Fields: userAccessFields(user),
 		},
 	}))
 	return nil
+}
+
+// userAccessFields lists bundles first: they are where most people's roles come from.
+func userAccessFields(user *api.UserDetail) []tui.Field {
+	return []tui.Field{
+		{Label: "Bundles", Value: strings.Join(user.Bundles, ", ")},
+		{Label: "Groups", Value: strings.Join(user.Groups, ", ")},
+		{Label: "Teams", Value: strings.Join(user.Teams, ", ")},
+		{Label: "Roles", Value: strings.Join(user.Roles, ", ")},
+	}
 }
