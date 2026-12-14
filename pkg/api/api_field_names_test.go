@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -99,5 +100,50 @@ func TestGetEntity_TierComesFromService(t *testing.T) {
 	}
 	if e.Tier != "critical" {
 		t.Errorf("Tier = %q, want critical", e.Tier)
+	}
+}
+
+// The user detail answers with the identity provider's id, not the id it was
+// asked by. get user printed that as ID, an id `get user` doesn't list.
+func TestGetUser_KeepsTheIDItWasAskedBy(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"id": "idp-subject-42", "username": "jane", "email": "jane@example.com",
+			"firstName": "Jane", "lastName": "Doe",
+		})
+	}))
+	defer ts.Close()
+
+	u, err := newTestClient(ts).GetUser(context.Background(), "0b9f3c1e-0000-4000-8000-000000000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.ID != "0b9f3c1e-0000-4000-8000-000000000001" {
+		t.Errorf("ID = %q, want the id asked by", u.ID)
+	}
+	if u.ProviderID != "idp-subject-42" {
+		t.Errorf("ProviderID = %q, want the id the API sent", u.ProviderID)
+	}
+}
+
+func TestGetUser_NoProviderIDWhenTheIDsAgree(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"id": "u-1", "username": "jane", "email": "jane@example.com"})
+	}))
+	defer ts.Close()
+
+	u, err := newTestClient(ts).GetUser(context.Background(), "u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.ID != "u-1" || u.ProviderID != "" {
+		t.Errorf("ID = %q, ProviderID = %q, want u-1 and none", u.ID, u.ProviderID)
+	}
+	raw, err := json.Marshal(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "provider_id") {
+		t.Errorf("json carries an empty provider_id: %s", raw)
 	}
 }

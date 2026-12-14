@@ -17,9 +17,12 @@ type User struct {
 // UserDetail includes groups, teams, and roles
 type UserDetail struct {
 	User
-	Groups []string `json:"groups"`
-	Teams  []string `json:"teams"`
-	Roles  []string `json:"roles"`
+	// ProviderID is the identity provider's id for the person, when the API
+	// answers with one that differs from the id it was asked by.
+	ProviderID string   `json:"provider_id,omitempty"`
+	Groups     []string `json:"groups"`
+	Teams      []string `json:"teams"`
+	Roles      []string `json:"roles"`
 }
 
 // userAPIItem matches the actual API user JSON shape
@@ -70,14 +73,22 @@ func (c *Client) GetUser(ctx context.Context, id string) (*UserDetail, error) {
 	if name == "" {
 		name = raw.Username
 	}
+	// The API looks the person up in the identity provider and answers with
+	// the provider's id. Keep the id asked by: it's the one `get users` lists
+	// and `get user` takes.
+	providerID := ""
+	if raw.ID != "" && raw.ID != id {
+		providerID = raw.ID
+	}
 	return &UserDetail{
 		User: User{
-			ID:    raw.ID,
+			ID:    id,
 			Email: raw.Email,
 			Name:  name,
 		},
-		Groups: raw.Groups,
-		Teams:  raw.Teams,
-		Roles:  raw.Roles,
+		ProviderID: providerID,
+		Groups:     raw.Groups,
+		Teams:      raw.Teams,
+		Roles:      raw.Roles,
 	}, nil
 }
