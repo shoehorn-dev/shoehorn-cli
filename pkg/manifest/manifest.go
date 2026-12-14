@@ -20,6 +20,8 @@ type Resource struct {
 	Type        string   `yaml:"-"`
 	Description string   `yaml:"-"`
 	Tags        []string `yaml:"-"`
+	Tier        string   `yaml:"-"`
+	Lifecycle   string   `yaml:"-"`
 
 	// RawYAML is the original YAML content for this resource,
 	// suitable for sending to the manifest API.
@@ -34,9 +36,11 @@ type manifestDoc struct {
 		Name        string `yaml:"name"`
 		Type        string `yaml:"type"`
 		Description string `yaml:"description"`
+		Tier        string `yaml:"tier"`
 	} `yaml:"service"`
 	Description string   `yaml:"description"`
 	Tags        []string `yaml:"tags"`
+	Lifecycle   string   `yaml:"lifecycle"`
 }
 
 // Parse reads YAML from r and returns parsed resources.
@@ -90,6 +94,8 @@ func Parse(r io.Reader) ([]Resource, error) {
 			Type:        m.Service.Type,
 			Description: desc,
 			Tags:        m.Tags,
+			Tier:        m.Service.Tier,
+			Lifecycle:   m.Lifecycle,
 			RawYAML:     trimmed,
 		})
 	}

@@ -178,6 +178,7 @@ type entityServiceInfo struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Type string `json:"type"`
+	Tier string `json:"tier"`
 }
 
 // entityAPIItem matches a single entity from the API response
@@ -323,6 +324,7 @@ func (c *Client) GetEntity(ctx context.Context, id string) (*EntityDetail, error
 			Lifecycle:   raw.Lifecycle,
 		},
 		Links: links,
+		Tier:  raw.Service.Tier,
 	}, nil
 }
 

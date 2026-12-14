@@ -80,3 +80,24 @@ func TestListK8sAgents_NameIsTheClusterName(t *testing.T) {
 		t.Errorf("JSON still carries a version key: %s", out)
 	}
 }
+
+// The API sends an entity's tier inside service. get entity showed it empty.
+func TestGetEntity_TierComesFromService(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"entity": map[string]any{
+				"service":   map[string]any{"id": "checkout", "name": "Checkout", "type": "service", "tier": "critical"},
+				"lifecycle": "production",
+			},
+		})
+	}))
+	defer ts.Close()
+
+	e, err := newTestClient(ts).GetEntity(context.Background(), "checkout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Tier != "critical" {
+		t.Errorf("Tier = %q, want critical", e.Tier)
+	}
+}

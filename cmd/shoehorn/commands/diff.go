@@ -82,24 +82,7 @@ func runDiff(cmd *cobra.Command, _ []string) error {
 			continue
 		}
 
-		// Compare key fields
-		var changes []string
-		if r.Name != "" && r.Name != remote.Name {
-			changes = append(changes, fmt.Sprintf("name: %q -> %q", remote.Name, r.Name))
-		}
-		if r.Type != "" && r.Type != remote.Type {
-			changes = append(changes, fmt.Sprintf("type: %q -> %q", remote.Type, r.Type))
-		}
-		if r.Description != "" && r.Description != remote.Description {
-			changes = append(changes, "description changed")
-		}
-		if len(r.Tags) > 0 {
-			remoteTags := strings.Join(remote.Tags, ",")
-			localTags := strings.Join(r.Tags, ",")
-			if remoteTags != localTags {
-				changes = append(changes, "tags changed")
-			}
-		}
+		changes := diffChanges(r, remote)
 
 		action := "unchanged"
 		if len(changes) > 0 {
@@ -142,6 +125,31 @@ func runDiff(cmd *cobra.Command, _ []string) error {
 
 	fmt.Printf("\n%d to create, %d to update, %d unchanged\n", creates, updates, unchanged)
 	return nil
+}
+
+// diffChanges lists the fields a manifest would change on the entity as the
+// server has it. A field the manifest leaves out is not compared.
+func diffChanges(r manifest.Resource, remote *api.EntityDetail) []string {
+	var changes []string
+	if r.Name != "" && r.Name != remote.Name {
+		changes = append(changes, fmt.Sprintf("name: %q -> %q", remote.Name, r.Name))
+	}
+	if r.Type != "" && r.Type != remote.Type {
+		changes = append(changes, fmt.Sprintf("type: %q -> %q", remote.Type, r.Type))
+	}
+	if r.Description != "" && r.Description != remote.Description {
+		changes = append(changes, "description changed")
+	}
+	if len(r.Tags) > 0 && strings.Join(remote.Tags, ",") != strings.Join(r.Tags, ",") {
+		changes = append(changes, "tags changed")
+	}
+	if r.Tier != "" && !strings.EqualFold(r.Tier, remote.Tier) {
+		changes = append(changes, fmt.Sprintf("tier: %q -> %q", remote.Tier, r.Tier))
+	}
+	if r.Lifecycle != "" && !strings.EqualFold(r.Lifecycle, remote.Lifecycle) {
+		changes = append(changes, fmt.Sprintf("lifecycle: %q -> %q", remote.Lifecycle, r.Lifecycle))
+	}
+	return changes
 }
 
 // collectResources reads and parses manifest files from a path (file, directory, or stdin).
