@@ -14,15 +14,17 @@ type User struct {
 	Name  string `json:"name"`
 }
 
-// UserDetail includes groups, teams, and roles
+// UserDetail includes bundles, groups, teams, and roles
 type UserDetail struct {
 	User
 	// ProviderID is the identity provider's id for the person, when the API
 	// answers with one that differs from the id it was asked by.
-	ProviderID string   `json:"provider_id,omitempty"`
-	Groups     []string `json:"groups"`
-	Teams      []string `json:"teams"`
-	Roles      []string `json:"roles"`
+	ProviderID string `json:"provider_id,omitempty"`
+	// Bundles are the names of the role bundles assigned to the person.
+	Bundles []string `json:"bundles"`
+	Groups  []string `json:"groups"`
+	Teams   []string `json:"teams"`
+	Roles   []string `json:"roles"`
 }
 
 // userAPIItem matches the actual API user JSON shape
@@ -35,6 +37,10 @@ type userAPIItem struct {
 	Groups    []string `json:"groups"`
 	Teams     []string `json:"teams"`
 	Roles     []string `json:"roles"`
+	Bundles   []struct {
+		Name        string `json:"name"`
+		DisplayName string `json:"displayName"`
+	} `json:"bundles"`
 }
 
 // usersAPIResponse matches the actual API response for /users
@@ -76,6 +82,14 @@ func (c *Client) GetUser(ctx context.Context, id string) (*UserDetail, error) {
 	// The API looks the person up in the identity provider and answers with
 	// the provider's id. Keep the id asked by: it's the one `get users` lists
 	// and `get user` takes.
+	bundles := make([]string, 0, len(raw.Bundles))
+	for _, b := range raw.Bundles {
+		if b.DisplayName != "" {
+			bundles = append(bundles, b.DisplayName)
+		} else if b.Name != "" {
+			bundles = append(bundles, b.Name)
+		}
+	}
 	providerID := ""
 	if raw.ID != "" && raw.ID != id {
 		providerID = raw.ID
@@ -87,6 +101,7 @@ func (c *Client) GetUser(ctx context.Context, id string) (*UserDetail, error) {
 			Name:  name,
 		},
 		ProviderID: providerID,
+		Bundles:    bundles,
 		Groups:     raw.Groups,
 		Teams:      raw.Teams,
 		Roles:      raw.Roles,
