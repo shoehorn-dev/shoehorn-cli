@@ -12,7 +12,7 @@ type K8sAgent struct {
 	ID          string `json:"id"`
 	ClusterName string `json:"cluster_name"`
 	Status      string `json:"status"`
-	Version     string `json:"version"`
+	Name        string `json:"name"`
 	LastSeen    string `json:"last_seen"`
 	Environment string `json:"environment,omitempty"`
 	Provider    string `json:"provider,omitempty"`
@@ -69,7 +69,7 @@ func (c *Client) ListK8sAgents(ctx context.Context) ([]*K8sAgent, error) {
 			ID:          strconv.Itoa(raw.ID),
 			ClusterName: raw.ClusterID,
 			Status:      raw.OnlineStatus,
-			Version:     raw.Name,
+			Name:        raw.Name,
 			LastSeen:    formatLastSeen(raw.LastHeartbeat),
 			Environment: raw.Environment,
 			Provider:    raw.Provider,

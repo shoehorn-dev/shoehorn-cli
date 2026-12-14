@@ -16,6 +16,9 @@ type Group struct {
 type Role struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+
+	// RoleName is the API's key for Name.
+	RoleName string `json:"roleName,omitempty"`
 }
 
 // groupAPIItem matches the actual API group JSON shape
@@ -61,6 +64,9 @@ func (c *Client) GetGroupRoles(ctx context.Context, groupName string) ([]*Role, 
 	roles := make([]*Role, len(resp.Roles))
 	for i := range resp.Roles {
 		r := resp.Roles[i]
+		if r.RoleName != "" {
+			r.Name = r.RoleName
+		}
 		roles[i] = &r
 	}
 	return roles, nil

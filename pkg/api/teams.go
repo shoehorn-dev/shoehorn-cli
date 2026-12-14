@@ -27,6 +27,9 @@ type TeamMember struct {
 	Email string `json:"email"`
 	Name  string `json:"name"`
 	Role  string `json:"role"`
+
+	// DisplayName is the API's key for Name.
+	DisplayName string `json:"display_name,omitempty"`
 }
 
 // TeamsResponse is the response from /teams
@@ -56,6 +59,12 @@ func (c *Client) GetTeam(ctx context.Context, idOrSlug string) (*TeamDetail, err
 	}
 	if err := c.Get(ctx, "/api/v1/teams/"+url.PathEscape(idOrSlug), &wrapper); err != nil {
 		return nil, fmt.Errorf("get team %s: %w", idOrSlug, err)
+	}
+	// The API sends the name as display_name.
+	for i := range wrapper.Members {
+		if wrapper.Members[i].DisplayName != "" {
+			wrapper.Members[i].Name = wrapper.Members[i].DisplayName
+		}
 	}
 	return &TeamDetail{
 		Team:    wrapper.Team,

@@ -32,7 +32,7 @@ var loginCmd = &cobra.Command{
 	Short: "Login to Shoehorn",
 	Long: `Authenticate with the Shoehorn platform using a Personal Access Token.
 
-Create a PAT in the Shoehorn UI under Settings > API Keys, then run:
+Create a PAT in the Shoehorn UI under Profile > API Tokens, then run:
   shoehorn auth login --server http://localhost:8080 --token shp_your_token`,
 	RunE: runLogin,
 }

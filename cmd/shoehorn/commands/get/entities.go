@@ -279,9 +279,12 @@ func runGetEntity(cmd *cobra.Command, args []string) error {
 
 	if fr.status != nil {
 		health := tui.StatusColor(fr.status.Health).Render("● " + fr.status.Health)
-		mainFields = append(mainFields,
-			tui.Field{Label: "Status", Value: fmt.Sprintf("%s  (%.2f%% uptime)", health, fr.status.Uptime)},
-		)
+		// A negative uptime means the platform has none to report.
+		status := health
+		if fr.status.Uptime >= 0 {
+			status = fmt.Sprintf("%s  (%.2f%% uptime)", health, fr.status.Uptime)
+		}
+		mainFields = append(mainFields, tui.Field{Label: "Status", Value: status})
 	}
 
 	// Links
