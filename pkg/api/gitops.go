@@ -19,6 +19,7 @@ type GitOpsResource struct {
 	SyncStatus   string `json:"sync_status"`
 	HealthStatus string `json:"health_status"`
 	SourceURL    string `json:"source_url,omitempty"`
+	SourcePath   string `json:"source_path,omitempty"`
 	EntityID     string `json:"entity_id,omitempty"`
 	EntityName   string `json:"entity_name,omitempty"`
 	OwnerTeam    string `json:"owner_team,omitempty"`
