@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 )
 
 // ─── Governance Types ────────────────────────────────────────────────────────
@@ -124,24 +125,28 @@ func (c *Client) ListGovernanceActions(ctx context.Context, opts ListGovernanceA
 		q.Set("closed", "true")
 	}
 
-	path := "/api/v1/governance/actions"
-	if encoded := q.Encode(); encoded != "" {
-		path += "?" + encoded
+	// The API pages by limit and offset, 50 rows by default. Read every page.
+	q.Set("limit", strconv.Itoa(listPageSize))
+	var actions []*GovernanceAction
+	total := 0
+	for page := 0; page < maxListPages; page++ {
+		q.Set("offset", strconv.Itoa(len(actions)))
+		var resp struct {
+			Actions []GovernanceAction `json:"actions"`
+			Total   int                `json:"total"`
+		}
+		if err := c.Get(ctx, "/api/v1/governance/actions?"+q.Encode(), &resp); err != nil {
+			return nil, 0, fmt.Errorf("list governance actions: %w", err)
+		}
+		total = resp.Total
+		for i := range resp.Actions {
+			actions = append(actions, &resp.Actions[i])
+		}
+		if len(resp.Actions) == 0 || len(actions) >= resp.Total {
+			break
+		}
 	}
-
-	var resp struct {
-		Actions []GovernanceAction `json:"actions"`
-		Total   int                `json:"total"`
-	}
-	if err := c.Get(ctx, path, &resp); err != nil {
-		return nil, 0, fmt.Errorf("list governance actions: %w", err)
-	}
-
-	actions := make([]*GovernanceAction, len(resp.Actions))
-	for i := range resp.Actions {
-		actions[i] = &resp.Actions[i]
-	}
-	return actions, resp.Total, nil
+	return actions, total, nil
 }
 
 // GetGovernanceAction fetches a single governance action by ID.

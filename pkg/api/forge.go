@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 )
 
 // Mold represents a Forge mold (workflow template)
@@ -260,11 +261,23 @@ func (c *Client) CreateRun(ctx context.Context, moldSlug, action string, inputs 
 
 // ListRuns returns forge workflow runs
 func (c *Client) ListRuns(ctx context.Context) (*ForgeRunsResponse, error) {
-	var resp ForgeRunsResponse
-	if err := c.Get(ctx, "/api/v1/forge/runs", &resp); err != nil {
-		return nil, fmt.Errorf("list runs: %w", err)
+	// The API pages by cursor, 20 runs by default. Read every page.
+	q := url.Values{}
+	q.Set("limit", strconv.Itoa(listPageSize))
+	var all ForgeRunsResponse
+	for page := 0; page < maxListPages; page++ {
+		var resp ForgeRunsResponse
+		if err := c.Get(ctx, "/api/v1/forge/runs?"+q.Encode(), &resp); err != nil {
+			return nil, fmt.Errorf("list runs: %w", err)
+		}
+		all.Runs = append(all.Runs, resp.Runs...)
+		all.Pagination.TotalCount = resp.Pagination.TotalCount
+		if !resp.Pagination.HasMore || resp.Pagination.NextCursor == "" || len(resp.Runs) == 0 {
+			break
+		}
+		q.Set("cursor", resp.Pagination.NextCursor)
 	}
-	return &resp, nil
+	return &all, nil
 }
 
 // GetRun fetches a single forge run by ID

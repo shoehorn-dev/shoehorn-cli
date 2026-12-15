@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 )
 
 // ─── GitOps Types ────────────────────────────────────────────────────────────
@@ -79,32 +80,35 @@ func (c *Client) ListGitOpsResources(ctx context.Context, opts ListGitOpsResourc
 		q.Set("workloads", opts.Workloads)
 	}
 
-	path := "/api/v1/operations/gitops"
-	if encoded := q.Encode(); encoded != "" {
-		path += "?" + encoded
-	}
-
-	var resp struct {
-		Resources []GitOpsResource `json:"resources"`
-	}
-	if err := c.Get(ctx, path, &resp); err != nil {
-		return nil, fmt.Errorf("list gitops resources: %w", err)
-	}
-
-	resources := make([]*GitOpsResource, len(resp.Resources))
-	for i := range resp.Resources {
-		resources[i] = &resp.Resources[i]
+	// The API pages by cursor, 50 rows by default. Read every page, so the
+	// list is whole in every output format.
+	q.Set("limit", strconv.Itoa(listPageSize))
+	var resources []*GitOpsResource
+	for page := 0; page < maxListPages; page++ {
+		var resp struct {
+			Resources  []GitOpsResource `json:"resources"`
+			NextCursor string           `json:"next_cursor"`
+		}
+		if err := c.Get(ctx, "/api/v1/operations/gitops?"+q.Encode(), &resp); err != nil {
+			return nil, fmt.Errorf("list gitops resources: %w", err)
+		}
+		for i := range resp.Resources {
+			resources = append(resources, &resp.Resources[i])
+		}
+		if resp.NextCursor == "" || len(resp.Resources) == 0 {
+			break
+		}
+		q.Set("cursor", resp.NextCursor)
 	}
 	return resources, nil
 }
 
 // GetGitOpsResource fetches a single GitOps resource by ID.
 func (c *Client) GetGitOpsResource(ctx context.Context, id string) (*GitOpsResource, error) {
-	var resp struct {
-		Resource GitOpsResource `json:"resource"`
-	}
-	if err := c.Get(ctx, "/api/v1/operations/gitops/"+url.PathEscape(id), &resp); err != nil {
+	// The API returns the resource itself, not wrapped in an envelope.
+	var resource GitOpsResource
+	if err := c.Get(ctx, "/api/v1/operations/gitops/"+url.PathEscape(id), &resource); err != nil {
 		return nil, fmt.Errorf("get gitops resource %s: %w", id, err)
 	}
-	return &resp.Resource, nil
+	return &resource, nil
 }
