@@ -211,6 +211,10 @@ func runGetGitOpsDetail(cmd *cobra.Command, id string) error {
 			sections[0].Fields = append(sections[0].Fields,
 				tui.Field{Label: "Source URL", Value: resource.SourceURL})
 		}
+		if resource.SourcePath != "" {
+			sections[0].Fields = append(sections[0].Fields,
+				tui.Field{Label: "Source Path", Value: resource.SourcePath})
+		}
 		if resource.EntityName != "" {
 			sections[0].Fields = append(sections[0].Fields,
 				tui.Field{Label: "Entity", Value: fmt.Sprintf("%s (%s)", resource.EntityName, resource.EntityID)})

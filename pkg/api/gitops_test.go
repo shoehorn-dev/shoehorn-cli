@@ -55,3 +55,20 @@ func TestListGitOpsResources_DecodesNoWorkloads(t *testing.T) {
 		t.Fatalf("missing = %+v", nw.Missing)
 	}
 }
+
+func TestGetGitOpsResource_DecodesSourcePath(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"resource":{"id":"g1","name":"demo-payments-api",
+			"source_url":"https://github.com/example/gitops","source_path":"apps/demo-payments-api/overlays/prod-eu"}}`))
+	}))
+	defer server.Close()
+
+	got, err := NewClient(server.URL).GetGitOpsResource(context.Background(), "g1")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.SourcePath != "apps/demo-payments-api/overlays/prod-eu" || got.SourceURL != "https://github.com/example/gitops" {
+		t.Fatalf("source = %q at %q", got.SourceURL, got.SourcePath)
+	}
+}
