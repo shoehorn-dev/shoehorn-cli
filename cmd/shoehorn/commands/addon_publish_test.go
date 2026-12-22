@@ -1,12 +1,18 @@
 package commands
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/shoehorn-dev/shoehorn-cli/pkg/addon"
 )
 
 // writeTestAddonDir creates a minimal addon project directory on disk (a
@@ -50,12 +56,15 @@ func writeTestAddonDir(t *testing.T, slug string) string {
 // The fix: after uploading the bundle, if this was a fresh publish, retry
 // loading the addon via the enable endpoint. This test asserts the actual
 // request order the server sees, not just that publish returns no error.
+// Since 0.8.0 this is the path for an older server, which has no publish endpoint.
 func TestAddonPublish_EnablesAfterBundleUpload(t *testing.T) {
 	var gotPaths []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPaths = append(gotPaths, r.Method+" "+r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.URL.Path == "/api/v1/marketplace/publish":
+			w.WriteHeader(http.StatusMethodNotAllowed)
 		case r.URL.Path == "/api/v1/marketplace/import-manifest":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"slug": "test-addon", "name": "Test Addon", "created": true, "installed": true,
@@ -82,6 +91,7 @@ func TestAddonPublish_EnablesAfterBundleUpload(t *testing.T) {
 	}
 
 	want := []string{
+		"POST /api/v1/marketplace/publish",
 		"POST /api/v1/marketplace/import-manifest",
 		"POST /api/v1/marketplace/test-addon/bundle",
 		"POST /api/v1/marketplace/test-addon/enable",
@@ -99,12 +109,15 @@ func TestAddonPublish_EnablesAfterBundleUpload(t *testing.T) {
 // TestAddonPublish_DoesNotEnableOnRepublish confirms the retry only fires on
 // a fresh publish (created=true) -- republishing an existing addon (a
 // version bump, say) must not call enable on every single publish.
+// An older server, as above.
 func TestAddonPublish_DoesNotEnableOnRepublish(t *testing.T) {
 	var gotPaths []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPaths = append(gotPaths, r.Method+" "+r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.URL.Path == "/api/v1/marketplace/publish":
+			w.WriteHeader(http.StatusNotFound)
 		case r.URL.Path == "/api/v1/marketplace/import-manifest":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"slug": "test-addon", "name": "Test Addon", "created": false, "installed": false,
@@ -131,5 +144,221 @@ func TestAddonPublish_DoesNotEnableOnRepublish(t *testing.T) {
 		if p == "POST /api/v1/marketplace/test-addon/enable" {
 			t.Errorf("enable was called on a republish of an already-existing addon; requests: %v", gotPaths)
 		}
+	}
+}
+
+// resetPublishState gives a test a clean --accept-permissions value and the prompt input it
+// wants (nil: no terminal), and puts both back afterwards.
+func resetPublishState(t *testing.T, prompt io.Reader) {
+	t.Helper()
+	prevAccept, prevPrompt := addonPublishAccept, publishPromptInput
+	addonPublishAccept = nil
+	publishPromptInput = func() io.Reader { return prompt }
+	t.Cleanup(func() {
+		addonPublishAccept = prevAccept
+		publishPromptInput = prevPrompt
+	})
+}
+
+func answerPublished(w http.ResponseWriter, created bool, added []string) {
+	w.Header().Set("Content-Type", "application/json")
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"slug": "test-addon", "name": "Test Addon", "version": "0.1.0", "created": created,
+		"installed": true, "addedPermissions": added, "loaded": true,
+	})
+}
+
+func answerPermissionsAdded(w http.ResponseWriter, added ...string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+		"code": "PERMISSIONS_ADDED", "message": "This version asks for permissions the published one doesn't have.",
+		"details": map[string]any{"added": added},
+	}})
+}
+
+func answerFrontendUpload(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"slug": "test-addon", "uploaded": map[string]int{"frontend": 24}})
+}
+
+// On a 0.8.0 server publishing is one call with the manifest and the code. The frontend bundle,
+// which the preview doesn't run, still goes to the bundle endpoint on its own.
+func TestAddonPublish_OneCallOnACurrentServer(t *testing.T) {
+	resetPublishState(t, nil)
+	var gotPaths, bundleFields []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPaths = append(gotPaths, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/api/v1/marketplace/publish":
+			if _, _, err := r.FormFile("backend"); err != nil {
+				t.Errorf("the publish carried no backend file: %v", err)
+			}
+			answerPublished(w, true, []string{"entities:read"})
+		case "/api/v1/marketplace/test-addon/bundle":
+			if err := r.ParseMultipartForm(1 << 20); err == nil {
+				for field := range r.MultipartForm.File {
+					bundleFields = append(bundleFields, field)
+				}
+			}
+			answerFrontendUpload(w)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	useTestProfile(t, server.URL)
+
+	if _, err := runRoot(t, "addon", "publish", "--dir", writeTestAddonDir(t, "test-addon")); err != nil {
+		t.Fatalf("addon publish: %v", err)
+	}
+
+	want := []string{"POST /api/v1/marketplace/publish", "POST /api/v1/marketplace/test-addon/bundle"}
+	if !slices.Equal(gotPaths, want) {
+		t.Errorf("requests = %v, want %v", gotPaths, want)
+	}
+	if !slices.Equal(bundleFields, []string{"frontend"}) {
+		t.Errorf("the bundle upload carried %v, want only the frontend file", bundleFields)
+	}
+}
+
+// Without a terminal, as in CI, a version that adds permissions stops with the list and the flag
+// that accepts them. Nothing else is sent.
+func TestAddonPublish_AddedPermissionsWithoutATerminal(t *testing.T) {
+	resetPublishState(t, nil)
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/api/v1/marketplace/publish" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		answerPermissionsAdded(w, "entities:write", "https://api.example.com/*")
+	}))
+	defer server.Close()
+	useTestProfile(t, server.URL)
+
+	_, err := runRoot(t, "addon", "publish", "--dir", writeTestAddonDir(t, "test-addon"))
+
+	if err == nil {
+		t.Fatal("addon publish succeeded, want it to stop on the added permissions")
+	}
+	for _, want := range []string{"entities:write", "https://api.example.com/*", "--accept-permissions"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
+	}
+	if calls != 1 {
+		t.Errorf("requests = %d, want 1", calls)
+	}
+}
+
+// --accept-permissions names the additions up front, as a CI job does.
+func TestAddonPublish_AcceptPermissionsFlag(t *testing.T) {
+	resetPublishState(t, nil)
+	var published bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/marketplace/publish":
+			published = true
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			got := r.MultipartForm.Value["acceptPermissions"]
+			if !slices.Equal(got, []string{"entities:write", "https://api.example.com/*"}) {
+				t.Errorf("acceptPermissions = %q", got)
+			}
+			answerPublished(w, false, got)
+		default:
+			answerFrontendUpload(w)
+		}
+	}))
+	defer server.Close()
+	useTestProfile(t, server.URL)
+
+	_, err := runRoot(t, "addon", "publish", "--dir", writeTestAddonDir(t, "test-addon"),
+		"--accept-permissions", "entities:write,https://api.example.com/*")
+
+	if err != nil {
+		t.Fatalf("addon publish: %v", err)
+	}
+	if !published {
+		t.Error("the publish endpoint was never called")
+	}
+}
+
+// On a terminal the CLI shows the additions and asks. Yes publishes again with each one named;
+// anything else publishes nothing.
+func TestAddonPublish_AsksOnATerminal(t *testing.T) {
+	cases := []struct {
+		answer    string
+		wantCalls int
+		wantErr   bool
+	}{
+		{"y\n", 2, false},
+		{"n\n", 1, true},
+		{"", 1, true},
+	}
+	for _, tc := range cases {
+		t.Run(strings.TrimSpace(tc.answer), func(t *testing.T) {
+			resetPublishState(t, strings.NewReader(tc.answer))
+			var calls int
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/v1/marketplace/publish" {
+					answerFrontendUpload(w)
+					return
+				}
+				calls++
+				if calls == 1 {
+					answerPermissionsAdded(w, "entities:write", "https://api.example.com/*")
+					return
+				}
+				if err := r.ParseMultipartForm(1 << 20); err != nil {
+					t.Fatalf("parse: %v", err)
+				}
+				if got := r.MultipartForm.Value["acceptPermissions"]; !slices.Equal(got, []string{"entities:write", "https://api.example.com/*"}) {
+					t.Errorf("second publish acceptPermissions = %q", got)
+				}
+				answerPublished(w, false, []string{"entities:write", "https://api.example.com/*"})
+			}))
+			defer server.Close()
+			useTestProfile(t, server.URL)
+
+			_, err := runRoot(t, "addon", "publish", "--dir", writeTestAddonDir(t, "test-addon"))
+
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("addon publish error = %v, want error %v", err, tc.wantErr)
+			}
+			if calls != tc.wantCalls {
+				t.Errorf("publish calls = %d, want %d", calls, tc.wantCalls)
+			}
+		})
+	}
+}
+
+// Sizes are checked before anything is sent. Before, the manifest was published first and the
+// oversized bundle was refused after it.
+func TestAddonPublish_OversizedBundleSendsNothing(t *testing.T) {
+	resetPublishState(t, nil)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	useTestProfile(t, server.URL)
+	dir := writeTestAddonDir(t, "test-addon")
+	if err := os.WriteFile(filepath.Join(dir, "dist", "addon.js"), bytes.Repeat([]byte("x"), addon.MaxBundleSize+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := runRoot(t, "addon", "publish", "--dir", dir)
+
+	if err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("addon publish error = %v, want the size refusal", err)
 	}
 }

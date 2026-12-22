@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -306,11 +307,50 @@ func (c *Client) UpdateAddonConfig(ctx context.Context, slug string, config json
 	return nil
 }
 
+// The secrets routes: Shoehorn 0.8.0 and later keep an addon's secrets on the marketplace route,
+// with what saving its config needs. The admin route is what older servers have, and it still
+// takes admin-scoped tokens.
+const (
+	addonSecretsPath      = "/api/v1/marketplace/%s/secrets"
+	adminAddonSecretsPath = "/api/v1/admin/addons/%s/secrets"
+)
+
+// addonSecretsCall runs call on the marketplace secrets route, then on the admin route when the
+// answer says the server is older (no such route) or the token has admin scopes but not
+// marketplace write. An answer about the addon or the key is final.
+func (c *Client) addonSecretsCall(slug string, call func(base string) error) error {
+	first := call(fmt.Sprintf(addonSecretsPath, url.PathEscape(slug)))
+	if !tryAdminSecretsRoute(first) {
+		return first
+	}
+	second := call(fmt.Sprintf(adminAddonSecretsPath, url.PathEscape(slug)))
+	if errors.Is(first, ErrForbidden) && errors.Is(second, ErrForbidden) {
+		return first // it names the marketplace scope to ask for
+	}
+	return second
+}
+
+func tryAdminSecretsRoute(err error) bool {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	switch apiErr.StatusCode {
+	case http.StatusNotFound, http.StatusMethodNotAllowed:
+		return apiErr.Code != "ADDON_NOT_INSTALLED"
+	case http.StatusForbidden:
+		return true
+	}
+	return false
+}
+
 // SetAddonSecret sets or updates one encrypted secret value for an addon.
 // Secrets are stored one at a time; there is no batch-set endpoint.
 func (c *Client) SetAddonSecret(ctx context.Context, slug, key, value string) error {
 	body := map[string]string{"key": key, "value": value}
-	if err := c.Put(ctx, fmt.Sprintf("/api/v1/admin/addons/%s/secrets", url.PathEscape(slug)), body, nil); err != nil {
+	if err := c.addonSecretsCall(slug, func(base string) error {
+		return c.Put(ctx, base, body, nil)
+	}); err != nil {
 		return fmt.Errorf("set addon secret %q: %w", key, err)
 	}
 	return nil
@@ -322,7 +362,9 @@ func (c *Client) ListAddonSecretKeys(ctx context.Context, slug string) ([]string
 	var resp struct {
 		Keys []string `json:"keys"`
 	}
-	if err := c.Get(ctx, fmt.Sprintf("/api/v1/admin/addons/%s/secrets", url.PathEscape(slug)), &resp); err != nil {
+	if err := c.addonSecretsCall(slug, func(base string) error {
+		return c.Get(ctx, base, &resp)
+	}); err != nil {
 		return nil, fmt.Errorf("list addon secrets: %w", err)
 	}
 	return resp.Keys, nil
@@ -330,7 +372,9 @@ func (c *Client) ListAddonSecretKeys(ctx context.Context, slug string) ([]string
 
 // DeleteAddonSecret removes one stored secret value for an addon.
 func (c *Client) DeleteAddonSecret(ctx context.Context, slug, key string) error {
-	if err := c.Delete(ctx, fmt.Sprintf("/api/v1/admin/addons/%s/secrets/%s", url.PathEscape(slug), url.PathEscape(key))); err != nil {
+	if err := c.addonSecretsCall(slug, func(base string) error {
+		return c.Delete(ctx, base+"/"+url.PathEscape(key))
+	}); err != nil {
 		return fmt.Errorf("delete addon secret %q: %w", key, err)
 	}
 	return nil

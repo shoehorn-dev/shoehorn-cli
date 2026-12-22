@@ -2,6 +2,7 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -21,6 +22,26 @@ var (
 	addonConfigSet  []string
 	addonConfigFile string
 )
+
+// errConfigHidden is what a token without marketplace write gets: from Shoehorn 0.8.0 an addon's
+// config goes only to people who manage addons, and the installation comes back without it.
+var errConfigHidden = errors.New("this token can't read the addon's config: that needs the marketplace:write scope")
+
+// installedConfig reads the addon's current config, or errConfigHidden when the server left it
+// out. Servers before 0.8.0 always send the field.
+func installedConfig(cmd *cobra.Command, client *api.Client, slug, spinner string) (json.RawMessage, error) {
+	result, spinErr := tui.RunSpinner(spinner, func() (any, error) {
+		return client.GetAddonInstallation(cmd.Context(), slug)
+	})
+	if spinErr != nil {
+		return nil, fmt.Errorf("get addon config: %w", spinErr)
+	}
+	inst := result.(*api.InstallationDetail)
+	if len(inst.Config) == 0 {
+		return nil, errConfigHidden
+	}
+	return inst.Config, nil
+}
 
 var addonConfigCmd = &cobra.Command{
 	Use:   "config <slug>",
@@ -59,19 +80,14 @@ func runAddonConfig(cmd *cobra.Command, args []string) error {
 }
 
 func showAddonConfig(cmd *cobra.Command, client *api.Client, slug string) error {
-	result, spinErr := tui.RunSpinner("Loading config...", func() (any, error) {
-		return client.GetAddonInstallation(cmd.Context(), slug)
-	})
-	if spinErr != nil {
-		return fmt.Errorf("get addon config: %w", spinErr)
+	current, err := installedConfig(cmd, client, slug, "Loading config...")
+	if err != nil {
+		return err
 	}
-	inst := result.(*api.InstallationDetail)
 
 	var config map[string]any
-	if len(inst.Config) > 0 {
-		if err := json.Unmarshal(inst.Config, &config); err != nil {
-			return fmt.Errorf("parse current config: %w", err)
-		}
+	if err := json.Unmarshal(current, &config); err != nil {
+		return fmt.Errorf("parse current config: %w", err)
 	}
 
 	mode := ui.DetectMode(Interactive(), NoInteractive(), OutputFormat())
@@ -82,19 +98,18 @@ func showAddonConfig(cmd *cobra.Command, client *api.Client, slug string) error 
 }
 
 func pushAddonConfig(cmd *cobra.Command, client *api.Client, slug string) error {
-	result, spinErr := tui.RunSpinner("Loading current config...", func() (any, error) {
-		return client.GetAddonInstallation(cmd.Context(), slug)
-	})
-	if spinErr != nil {
-		return fmt.Errorf("get addon config: %w", spinErr)
+	// The PUT replaces the whole config, so a merge needs the current one first.
+	current, err := installedConfig(cmd, client, slug, "Loading current config...")
+	if err != nil {
+		return err
 	}
-	inst := result.(*api.InstallationDetail)
 
 	merged := map[string]any{}
-	if len(inst.Config) > 0 {
-		if err := json.Unmarshal(inst.Config, &merged); err != nil {
-			return fmt.Errorf("parse current config: %w", err)
-		}
+	if err := json.Unmarshal(current, &merged); err != nil {
+		return fmt.Errorf("parse current config: %w", err)
+	}
+	if merged == nil { // a stored JSON null
+		merged = map[string]any{}
 	}
 
 	if addonConfigFile != "" {
@@ -124,9 +139,13 @@ func pushAddonConfig(cmd *cobra.Command, client *api.Client, slug string) error 
 		return fmt.Errorf("marshal merged config: %w", err)
 	}
 
-	_, spinErr = tui.RunSpinner("Updating config...", func() (any, error) {
+	_, spinErr := tui.RunSpinner("Updating config...", func() (any, error) {
 		return nil, client.UpdateAddonConfig(cmd.Context(), slug, mergedJSON)
 	})
+	var apiErr *api.APIError
+	if errors.As(spinErr, &apiErr) && apiErr.Code == "SECRET_IN_CONFIG" {
+		return fmt.Errorf("%s Set each one with: shoehorn addon secret set %s <key> <value>", apiErr.Message, slug)
+	}
 	if spinErr != nil {
 		return fmt.Errorf("update addon config: %w", spinErr)
 	}

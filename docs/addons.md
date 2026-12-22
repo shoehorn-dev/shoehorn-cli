@@ -24,6 +24,8 @@ shoehorn addon install my-addon
 shoehorn addon uninstall my-addon
 ```
 
+From Shoehorn 0.8.0, uninstalling deletes the addon's secrets and the catalog entities it wrote. Installing it again and letting it sync writes the entities back. The CLI asks before it uninstalls; without a terminal, as in CI, pass `--yes`.
+
 ## `addon enable` / `addon disable`
 
 Toggle without uninstalling.
@@ -55,6 +57,8 @@ shoehorn addon config my-addon --set api_url=https://api.example.com --set sync_
 shoehorn addon config my-addon --file config.json
 ```
 
+From Shoehorn 0.8.0, reading an addon's config needs the same as changing it: a token with `marketplace:write`. Secret fields can't go in config; the CLI tells you to use `addon secret set` for them.
+
 ## `addon secret`
 
 Set, list, or delete an addon's secret values (API tokens, credentials).
@@ -66,9 +70,13 @@ shoehorn addon secret list my-addon
 shoehorn addon secret delete my-addon api_token
 ```
 
+From Shoehorn 0.8.0, the addon has to be installed, and `secret set` takes only a key the addon's manifest declares as a secret field. Any other key is refused with the list of secrets it does declare.
+
+Secrets need a token with `marketplace:write`, like config. Tokens with only `admin:write` still work for now; that route goes in Shoehorn 1.0.
+
 ## `addon logs`
 
-View recent logs for an addon.
+View recent logs for an addon. From Shoehorn 0.8.0 this needs a token with `marketplace:write`.
 
 ```bash
 shoehorn addon logs my-addon
@@ -85,11 +93,23 @@ shoehorn addon browse
 
 ## `addon publish`
 
-Publish an addon to the marketplace.
+Publish an addon to the marketplace. `manifest.json` and `dist/addon.js` go up in one request, and your tenant's installation loads the new version straight away.
 
 ```bash
 shoehorn addon publish --dir ./my-addon
 ```
+
+When a new version asks for permissions the published one doesn't have, such as `entities:write` or a URL it wants to call, the CLI lists them and asks before it publishes. Without a terminal, as in CI, the publish stops and names them. Accept them with `--accept-permissions`:
+
+```bash
+shoehorn addon publish --accept-permissions 'entities:write,https://api.example.com/*'
+```
+
+Keep that list in your pipeline: a later version that asks for more fails there until someone adds the new permission to it.
+
+Against a Shoehorn API older than 0.8.0, the CLI publishes the manifest and the code in two steps, as it did before.
+
+From Shoehorn 0.8.0, publishing needs the `marketplace:admin` scope. Addon code runs inside the Shoehorn API, so `marketplace:write` installs and configures addons but no longer publishes them. A personal access token can carry `marketplace:admin` if you hold the `marketplace:admin` or `tenant:admin` role, and it stops publishing as soon as you lose that role.
 
 ## `addon init` / `addon build` / `addon dev`
 

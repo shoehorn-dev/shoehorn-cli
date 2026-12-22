@@ -2,6 +2,8 @@ package commands
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/table"
@@ -10,6 +12,7 @@ import (
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/tui"
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/ui"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 // addonCmd is the parent command for all addon subcommands.
@@ -193,15 +196,41 @@ func runAddonInstall(cmd *cobra.Command, args []string) error {
 
 // ─── addon uninstall ────────────────────────────────────────────────────────
 
+// uninstallPromptInput is where addon uninstall reads its yes or no. Nil means there is nobody
+// to ask (no terminal, or --no-interactive), so --yes is needed. Tests replace it.
+var uninstallPromptInput = func() io.Reader {
+	if NoInteractive() || !term.IsTerminal(int(os.Stdin.Fd())) {
+		return nil
+	}
+	return os.Stdin
+}
+
 var addonUninstallCmd = &cobra.Command{
 	Use:   "uninstall <slug>",
 	Short: "Uninstall an addon",
-	Args:  cobra.ExactArgs(1),
-	RunE:  runAddonUninstall,
+	Long: `Uninstall an addon. This deletes its secrets and the catalog entities it wrote.
+Installing it again and letting it sync writes the entities back.
+
+Asks first; --yes skips the question.`,
+	Args: cobra.ExactArgs(1),
+	RunE: runAddonUninstall,
 }
 
 func runAddonUninstall(cmd *cobra.Command, args []string) error {
 	slug := args[0]
+	confirmed, err := tui.Confirm(
+		fmt.Sprintf("Uninstall %q? This deletes its secrets and the catalog entities it wrote.", slug),
+		YesFlag(),
+		uninstallPromptInput(),
+	)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Cancelled.") // terminal output; nothing to do if stdout is gone
+		return nil
+	}
+
 	client, err := api.NewClientFromConfig(api.WithLogger(Logger))
 	if err != nil {
 		return err
