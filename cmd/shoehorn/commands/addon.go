@@ -306,12 +306,12 @@ func runAddonDisable(cmd *cobra.Command, args []string) error {
 
 var addonReloadCmd = &cobra.Command{
 	Use:   "reload",
-	Short: "Re-push every enabled addon into the runtime",
-	Long: `Re-pushes every enabled addon installation for the current tenant into
-the runtime. This is the recovery action for when an addon shows status
-"not_loaded" after an API restart -- the server doesn't always resume every
-installed addon on its own; this fixes all of them in one call instead of
-looking up and running "addon enable" on each slug by hand.`,
+	Short: "Load every enabled addon again",
+	Long: `Loads every enabled addon again. Use it when addons show status
+"not_loaded" and you've fixed the cause.
+
+From Shoehorn 0.8.0, enabled addons load on their own when the API starts. On
+older versions, run this after an API restart or upgrade.`,
 	RunE: runAddonReload,
 }
 

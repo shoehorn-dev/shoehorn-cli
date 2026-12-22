@@ -37,9 +37,11 @@ shoehorn addon disable my-addon
 
 ## `addon reload`
 
-Re-push every enabled addon for the current tenant into the runtime. Use
-this if an addon shows status `not_loaded` after an API restart or upgrade
--- the server doesn't always resume every installed addon on its own.
+Load every enabled addon again. Use it when addons show status `not_loaded`
+and you've fixed the cause.
+
+From Shoehorn 0.8.0, enabled addons load on their own when the API starts. On
+older versions, run this after an API restart or upgrade.
 
 ```bash
 shoehorn addon reload
