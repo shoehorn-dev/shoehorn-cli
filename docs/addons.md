@@ -99,10 +99,10 @@ Publish an addon to the marketplace. `manifest.json` and `dist/addon.js` go up i
 shoehorn addon publish --dir ./my-addon
 ```
 
-When a new version asks for permissions the published one doesn't have, such as `entities:write` or a URL it wants to call, the CLI lists them and asks before it publishes. Without a terminal, as in CI, the publish stops and names them. Accept them with `--accept-permissions`:
+When a new version asks for permissions the published one doesn't have, such as `entities:write`, a URL it wants to call, or a method on one, the CLI lists them and asks before it publishes. A URL whose entry lists methods shows them after it, separated by spaces: `https://api.example.com/* GET POST`. Without a terminal, as in CI, the publish stops and names them. Accept them with `--accept-permissions`, separated by commas and written as the CLI showed them:
 
 ```bash
-shoehorn addon publish --accept-permissions 'entities:write,https://api.example.com/*'
+shoehorn addon publish --accept-permissions 'entities:write,https://api.example.com/* GET POST'
 ```
 
 Keep that list in your pipeline: a later version that asks for more fails there until someone adds the new permission to it.

@@ -258,37 +258,50 @@ func TestAddonPublish_AddedPermissionsWithoutATerminal(t *testing.T) {
 	}
 }
 
-// --accept-permissions names the additions up front, as a CI job does.
+// --accept-permissions names the additions up front, as a CI job does. A network line with
+// methods (Shoehorn 0.8.0) holds spaces, not commas, so it stays one value.
 func TestAddonPublish_AcceptPermissionsFlag(t *testing.T) {
-	resetPublishState(t, nil)
-	var published bool
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/marketplace/publish":
-			published = true
-			if err := r.ParseMultipartForm(1 << 20); err != nil {
-				t.Fatalf("parse: %v", err)
-			}
-			got := r.MultipartForm.Value["acceptPermissions"]
-			if !slices.Equal(got, []string{"entities:write", "https://api.example.com/*"}) {
-				t.Errorf("acceptPermissions = %q", got)
-			}
-			answerPublished(w, false, got)
-		default:
-			answerFrontendUpload(w)
-		}
-	}))
-	defer server.Close()
-	useTestProfile(t, server.URL)
-
-	_, err := runRoot(t, "addon", "publish", "--dir", writeTestAddonDir(t, "test-addon"),
-		"--accept-permissions", "entities:write,https://api.example.com/*")
-
-	if err != nil {
-		t.Fatalf("addon publish: %v", err)
+	cases := []struct {
+		name string
+		flag string
+		want []string
+	}{
+		{"scope and URL", "entities:write,https://api.example.com/*", []string{"entities:write", "https://api.example.com/*"}},
+		{"URL with methods", "entities:write,https://api.example.com/* GET POST", []string{"entities:write", "https://api.example.com/* GET POST"}},
 	}
-	if !published {
-		t.Error("the publish endpoint was never called")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resetPublishState(t, nil)
+			var published bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/marketplace/publish":
+					published = true
+					if err := r.ParseMultipartForm(1 << 20); err != nil {
+						t.Fatalf("parse: %v", err)
+					}
+					got := r.MultipartForm.Value["acceptPermissions"]
+					if !slices.Equal(got, tc.want) {
+						t.Errorf("acceptPermissions = %q, want %q", got, tc.want)
+					}
+					answerPublished(w, false, got)
+				default:
+					answerFrontendUpload(w)
+				}
+			}))
+			defer server.Close()
+			useTestProfile(t, server.URL)
+
+			_, err := runRoot(t, "addon", "publish", "--dir", writeTestAddonDir(t, "test-addon"),
+				"--accept-permissions", tc.flag)
+
+			if err != nil {
+				t.Fatalf("addon publish: %v", err)
+			}
+			if !published {
+				t.Error("the publish endpoint was never called")
+			}
+		})
 	}
 }
 
