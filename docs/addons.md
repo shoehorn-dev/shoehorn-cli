@@ -109,7 +109,9 @@ shoehorn addon publish --accept-permissions 'entities:write,https://api.example.
 
 Keep that list in your pipeline: a later version that asks for more fails there until someone adds the new permission to it.
 
-Against a Shoehorn API older than 0.8.0, the CLI publishes the manifest and the code in two steps, as it did before.
+The SDK preview doesn't load addon UI. If there's a `dist/frontend.js`, the CLI doesn't upload it and says so.
+
+Against a Shoehorn API older than 0.8.0, the CLI publishes the manifest and the code in two steps, `dist/frontend.js` included, as it did before.
 
 From Shoehorn 0.8.0, publishing needs the `marketplace:admin` scope. Addon code runs inside the Shoehorn API, so `marketplace:write` installs and configures addons but no longer publishes them. A personal access token can carry `marketplace:admin` if you hold the `marketplace:admin` or `tenant:admin` role, and it stops publishing as soon as you lose that role.
 

@@ -40,6 +40,9 @@ Reads manifest.json and dist/addon.js and publishes them together. When the new 
 for permissions the published one doesn't have, the CLI lists them and asks before it
 publishes. Without a terminal, as in CI, name them with --accept-permissions.
 
+The SDK preview doesn't load addon UI, so dist/frontend.js isn't uploaded. Shoehorn servers
+older than 0.8.0 still get it.
+
 Examples:
   # Publish from the current directory
   shoehorn addon publish
@@ -93,11 +96,8 @@ func runAddonPublish(cmd *cobra.Command, _ []string) error {
 	}
 	printPublishResult(cmd.OutOrStdout(), res)
 
-	// The preview doesn't run addon UI; the frontend bundle still uploads on its own.
 	if frontend != nil {
-		if _, err := runUpload(cmd, client, res.Slug, map[string][]byte{"frontend": frontend}); err != nil {
-			return err
-		}
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "dist/frontend.js wasn't uploaded: the SDK preview doesn't load addon UI.")
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -182,49 +183,49 @@ func answerPermissionsAdded(w http.ResponseWriter, added ...string) {
 	}})
 }
 
-func answerFrontendUpload(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"slug": "test-addon", "uploaded": map[string]int{"frontend": 24}})
-}
-
-// On a 0.8.0 server publishing is one call with the manifest and the code. The frontend bundle,
-// which the preview doesn't run, still goes to the bundle endpoint on its own.
+// On a 0.8.0 server publishing is one call with the manifest and the code. The preview doesn't
+// load addon UI, so dist/frontend.js stays behind and the CLI says so (W6.1).
 func TestAddonPublish_OneCallOnACurrentServer(t *testing.T) {
-	resetPublishState(t, nil)
-	var gotPaths, bundleFields []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPaths = append(gotPaths, r.Method+" "+r.URL.Path)
-		switch r.URL.Path {
-		case "/api/v1/marketplace/publish":
-			if _, _, err := r.FormFile("backend"); err != nil {
-				t.Errorf("the publish carried no backend file: %v", err)
-			}
-			answerPublished(w, true, []string{"entities:read"})
-		case "/api/v1/marketplace/test-addon/bundle":
-			if err := r.ParseMultipartForm(1 << 20); err == nil {
-				for field := range r.MultipartForm.File {
-					bundleFields = append(bundleFields, field)
+	const note = "dist/frontend.js wasn't uploaded: the SDK preview doesn't load addon UI."
+	for _, withUI := range []bool{true, false} {
+		t.Run(fmt.Sprintf("with UI %v", withUI), func(t *testing.T) {
+			resetPublishState(t, nil)
+			var gotPaths, fileFields []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPaths = append(gotPaths, r.Method+" "+r.URL.Path)
+				if err := r.ParseMultipartForm(1 << 20); err != nil {
+					t.Errorf("parse: %v", err)
+				} else {
+					for field := range r.MultipartForm.File {
+						fileFields = append(fileFields, field)
+					}
+				}
+				answerPublished(w, true, []string{"entities:read"})
+			}))
+			defer server.Close()
+			useTestProfile(t, server.URL)
+			dir := writeTestAddonDir(t, "test-addon")
+			if !withUI {
+				if err := os.Remove(filepath.Join(dir, "dist", "frontend.js")); err != nil {
+					t.Fatalf("remove frontend.js: %v", err)
 				}
 			}
-			answerFrontendUpload(w)
-		default:
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer server.Close()
-	useTestProfile(t, server.URL)
 
-	if _, err := runRoot(t, "addon", "publish", "--dir", writeTestAddonDir(t, "test-addon")); err != nil {
-		t.Fatalf("addon publish: %v", err)
-	}
+			out, err := runRoot(t, "addon", "publish", "--dir", dir)
+			if err != nil {
+				t.Fatalf("addon publish: %v", err)
+			}
 
-	want := []string{"POST /api/v1/marketplace/publish", "POST /api/v1/marketplace/test-addon/bundle"}
-	if !slices.Equal(gotPaths, want) {
-		t.Errorf("requests = %v, want %v", gotPaths, want)
-	}
-	if !slices.Equal(bundleFields, []string{"frontend"}) {
-		t.Errorf("the bundle upload carried %v, want only the frontend file", bundleFields)
+			if want := []string{"POST /api/v1/marketplace/publish"}; !slices.Equal(gotPaths, want) {
+				t.Errorf("requests = %v, want %v", gotPaths, want)
+			}
+			if slices.Contains(fileFields, "frontend") || !slices.Contains(fileFields, "backend") {
+				t.Errorf("the publish carried files %v, want the backend and no frontend", fileFields)
+			}
+			if got := strings.Contains(out, note); got != withUI {
+				t.Errorf("output says the UI was left out = %v, want %v\n%s", got, withUI, out)
+			}
+		})
 	}
 }
 
@@ -286,7 +287,8 @@ func TestAddonPublish_AcceptPermissionsFlag(t *testing.T) {
 					}
 					answerPublished(w, false, got)
 				default:
-					answerFrontendUpload(w)
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
 				}
 			}))
 			defer server.Close()
@@ -323,7 +325,8 @@ func TestAddonPublish_AsksOnATerminal(t *testing.T) {
 			var calls int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/api/v1/marketplace/publish" {
-					answerFrontendUpload(w)
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
 					return
 				}
 				calls++
