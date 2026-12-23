@@ -141,11 +141,17 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 		memStr = addon.FormatBuildSize(status.VMMemory)
 	}
 
+	statusText := tui.StatusColor(status.Status).Render(status.Status)
+	if status.AutoDisabled {
+		statusText = tui.ErrorStyle.Render("switched off") +
+			fmt.Sprintf(" (%d syncs in a row crashed). Start it again with: shoehorn addon enable %s", status.ConsecutiveErrors, slug)
+	}
+
 	sections := []tui.DetailSection{
 		{
 			Fields: []tui.Field{
 				{Label: "Slug", Value: status.Slug},
-				{Label: "Status", Value: tui.StatusColor(status.Status).Render(status.Status)},
+				{Label: "Status", Value: statusText},
 				{Label: "Enabled", Value: enabled},
 				{Label: "Executions", Value: fmt.Sprintf("%d", status.ExecCount)},
 				{Label: "Errors", Value: fmt.Sprintf("%d", status.ErrorCount)},
@@ -183,11 +189,14 @@ func runAddonInstall(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	_, spinErr := tui.RunSpinner(fmt.Sprintf("Installing %q...", slug), func() (any, error) {
+	result, spinErr := tui.RunSpinner(fmt.Sprintf("Installing %q...", slug), func() (any, error) {
 		return client.InstallAddon(cmd.Context(), slug)
 	})
 	if spinErr != nil {
 		return fmt.Errorf("install addon: %w", spinErr)
+	}
+	if reason := result.(*api.Addon).LoadError; reason != "" {
+		return fmt.Errorf("addon %q is installed, but it didn't load: %s", slug, strings.TrimSpace(reason))
 	}
 
 	fmt.Printf("Addon %q installed successfully.\n", slug)
@@ -252,7 +261,7 @@ func runAddonUninstall(cmd *cobra.Command, args []string) error {
 
 var addonEnableCmd = &cobra.Command{
 	Use:   "enable <slug>",
-	Short: "Enable a disabled addon",
+	Short: "Enable a disabled or switched-off addon",
 	Args:  cobra.ExactArgs(1),
 	RunE:  runAddonEnable,
 }
@@ -264,11 +273,14 @@ func runAddonEnable(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	_, spinErr := tui.RunSpinner(fmt.Sprintf("Enabling %q...", slug), func() (any, error) {
-		return nil, client.EnableAddon(cmd.Context(), slug)
+	result, spinErr := tui.RunSpinner(fmt.Sprintf("Enabling %q...", slug), func() (any, error) {
+		return client.EnableAddon(cmd.Context(), slug)
 	})
 	if spinErr != nil {
 		return fmt.Errorf("enable addon: %w", spinErr)
+	}
+	if reason := result.(*api.AddonLoad).LoadError; reason != "" {
+		return fmt.Errorf("addon %q is enabled, but it didn't load: %s", slug, strings.TrimSpace(reason))
 	}
 
 	fmt.Printf("Addon %q enabled.\n", slug)

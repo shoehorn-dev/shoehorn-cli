@@ -35,6 +35,29 @@ shoehorn addon enable my-addon
 shoehorn addon disable my-addon
 ```
 
+From Shoehorn 0.8.0, `install`, `enable` and `config --set` fail with the reason when the addon doesn't load. The change is saved all the same: fix the cause and run `addon enable` again. `addon enable` also starts an addon Shoehorn switched off because its syncs kept crashing.
+
+## `addon sync`
+
+Run an addon's sync now instead of waiting for its schedule. Prints how it went, and fails when the sync fails.
+
+```bash
+shoehorn addon sync my-addon
+```
+
+A sync that takes longer than 20 seconds goes on without the CLI. See how it ended with `addon runs`. Needs Shoehorn 0.8.0 and a token with `marketplace:write`.
+
+## `addon runs`
+
+List an addon's last syncs, newest first. Shoehorn keeps the last 50.
+
+```bash
+shoehorn addon runs my-addon
+shoehorn addon runs my-addon --limit 5 --output json
+```
+
+Needs Shoehorn 0.8.0 and a token with `marketplace:write`.
+
 ## `addon reload`
 
 Load every enabled addon again. Use it when addons show status `not_loaded`

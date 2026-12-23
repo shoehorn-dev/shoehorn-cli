@@ -155,7 +155,7 @@ func TestEnableAddon_Success(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL)
-	err := client.EnableAddon(context.Background(), "my-addon")
+	_, err := client.EnableAddon(context.Background(), "my-addon")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

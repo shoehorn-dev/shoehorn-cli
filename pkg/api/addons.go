@@ -31,7 +31,38 @@ type Addon struct {
 	// Addon runtime fields
 	AddonStatus string `json:"addonStatus,omitempty"`
 	VMMemory    int64  `json:"vmMemoryBytes,omitempty"`
+
+	// LoadError is why a new installation doesn't run (Shoehorn 0.8.0 and later).
+	LoadError string `json:"loadError,omitempty"`
 }
+
+// AddonLoad says whether a saved change to an addon also runs. The change is saved either way.
+type AddonLoad struct {
+	Loaded    bool   `json:"loaded"`
+	LoadError string `json:"loadError,omitempty"`
+}
+
+// AddonRun is one sync of an addon.
+type AddonRun struct {
+	ID          string `json:"id" yaml:"id"`
+	StartedBy   string `json:"startedBy" yaml:"startedBy"`
+	RequestedBy string `json:"requestedBy,omitempty" yaml:"requestedBy,omitempty"`
+	StartedAt   string `json:"startedAt" yaml:"startedAt"`
+	DurationMs  int64  `json:"durationMs" yaml:"durationMs"`
+	Outcome     string `json:"outcome" yaml:"outcome"`
+	ItemsSynced *int64 `json:"itemsSynced,omitempty" yaml:"itemsSynced,omitempty"`
+	Message     string `json:"message,omitempty" yaml:"message,omitempty"`
+	Error       string `json:"error,omitempty" yaml:"error,omitempty"`
+}
+
+// AddonSync is the answer to a requested sync: its run, or Running when it hasn't ended yet.
+type AddonSync struct {
+	AddonRun `yaml:",inline"`
+	Running  bool `json:"running,omitempty" yaml:"running,omitempty"`
+}
+
+// AddonRunFailed is the outcome of a sync that failed.
+const AddonRunFailed = "failed"
 
 // AddonStatus represents the runtime status of an addon.
 type AddonStatus struct {
@@ -43,6 +74,11 @@ type AddonStatus struct {
 	ExecCount  int    `json:"execCount,omitempty"`
 	ErrorCount int    `json:"errorCount,omitempty"`
 	VMMemory   int64  `json:"vmMemoryBytes,omitempty"`
+
+	// From Shoehorn 0.8.0.
+	SyncStatus        string `json:"syncStatus,omitempty"`
+	ConsecutiveErrors int    `json:"consecutiveErrors,omitempty"`
+	AutoDisabled      bool   `json:"autoDisabled,omitempty"`
 }
 
 // AddonLogEntry represents a single log entry from an addon.
@@ -112,12 +148,35 @@ func (c *Client) UninstallAddon(ctx context.Context, slug string) error {
 	return nil
 }
 
-// EnableAddon enables a disabled addon.
-func (c *Client) EnableAddon(ctx context.Context, slug string) error {
-	if err := c.Post(ctx, fmt.Sprintf("/api/v1/marketplace/%s/enable", url.PathEscape(slug)), nil, nil); err != nil {
-		return fmt.Errorf("enable addon: %w", err)
+// EnableAddon enables a disabled addon, and starts one that was switched off. Servers older than
+// 0.8.0 don't say whether it loaded; the answer is empty then.
+func (c *Client) EnableAddon(ctx context.Context, slug string) (*AddonLoad, error) {
+	var load AddonLoad
+	if err := c.Post(ctx, fmt.Sprintf("/api/v1/marketplace/%s/enable", url.PathEscape(slug)), nil, &load); err != nil {
+		return nil, fmt.Errorf("enable addon: %w", err)
 	}
-	return nil
+	return &load, nil
+}
+
+// SyncAddon runs an addon's sync now.
+func (c *Client) SyncAddon(ctx context.Context, slug string) (*AddonSync, error) {
+	var sync AddonSync
+	if err := c.Post(ctx, fmt.Sprintf("/api/v1/marketplace/%s/sync", url.PathEscape(slug)), nil, &sync); err != nil {
+		return nil, fmt.Errorf("sync addon: %w", err)
+	}
+	return &sync, nil
+}
+
+// ListAddonRuns returns an addon's last syncs, newest first.
+func (c *Client) ListAddonRuns(ctx context.Context, slug string, limit int) ([]AddonRun, error) {
+	var resp struct {
+		Runs []AddonRun `json:"runs"`
+	}
+	path := fmt.Sprintf("/api/v1/marketplace/%s/runs?limit=%d", url.PathEscape(slug), limit)
+	if err := c.Get(ctx, path, &resp); err != nil {
+		return nil, fmt.Errorf("list addon runs: %w", err)
+	}
+	return resp.Runs, nil
 }
 
 // DisableAddon disables an addon without uninstalling.
@@ -299,12 +358,13 @@ func (c *Client) GetAddonInstallation(ctx context.Context, slug string) (*Instal
 // of the stored config, not a merge of individual keys -- callers that want
 // to change only some keys should read the current config first
 // (GetAddonInstallation) and merge locally.
-func (c *Client) UpdateAddonConfig(ctx context.Context, slug string, config json.RawMessage) error {
+func (c *Client) UpdateAddonConfig(ctx context.Context, slug string, config json.RawMessage) (*AddonLoad, error) {
 	body := map[string]json.RawMessage{"config": config}
-	if err := c.Put(ctx, fmt.Sprintf("/api/v1/marketplace/%s/config", url.PathEscape(slug)), body, nil); err != nil {
-		return fmt.Errorf("update addon config: %w", err)
+	var load AddonLoad
+	if err := c.Put(ctx, fmt.Sprintf("/api/v1/marketplace/%s/config", url.PathEscape(slug)), body, &load); err != nil {
+		return nil, fmt.Errorf("update addon config: %w", err)
 	}
-	return nil
+	return &load, nil
 }
 
 // The secrets routes: Shoehorn 0.8.0 and later keep an addon's secrets on the marketplace route,

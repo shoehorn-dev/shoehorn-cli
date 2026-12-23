@@ -40,7 +40,9 @@ type MockClient struct {
 	GetAddonLogsFunc         func(ctx context.Context, slug string, limit int) ([]*api.AddonLogEntry, error)
 	InstallAddonFunc         func(ctx context.Context, slug string) (*api.Addon, error)
 	UninstallAddonFunc       func(ctx context.Context, slug string) error
-	EnableAddonFunc          func(ctx context.Context, slug string) error
+	EnableAddonFunc          func(ctx context.Context, slug string) (*api.AddonLoad, error)
+	SyncAddonFunc            func(ctx context.Context, slug string) (*api.AddonSync, error)
+	ListAddonRunsFunc        func(ctx context.Context, slug string, limit int) ([]api.AddonRun, error)
 	DisableAddonFunc         func(ctx context.Context, slug string) error
 	ListMarketplaceItemsFunc func(ctx context.Context, kind string) ([]*api.MarketplaceItem, error)
 	PublishAddonManifestFunc func(ctx context.Context, manifest map[string]any) (*api.PublishResult, error)
@@ -240,11 +242,25 @@ func (m *MockClient) UninstallAddon(ctx context.Context, slug string) error {
 	return m.UninstallAddonFunc(ctx, slug)
 }
 
-func (m *MockClient) EnableAddon(ctx context.Context, slug string) error {
+func (m *MockClient) EnableAddon(ctx context.Context, slug string) (*api.AddonLoad, error) {
 	if m.EnableAddonFunc == nil {
 		panic("MockClient.EnableAddonFunc not set")
 	}
 	return m.EnableAddonFunc(ctx, slug)
+}
+
+func (m *MockClient) SyncAddon(ctx context.Context, slug string) (*api.AddonSync, error) {
+	if m.SyncAddonFunc == nil {
+		panic("MockClient.SyncAddonFunc not set")
+	}
+	return m.SyncAddonFunc(ctx, slug)
+}
+
+func (m *MockClient) ListAddonRuns(ctx context.Context, slug string, limit int) ([]api.AddonRun, error) {
+	if m.ListAddonRunsFunc == nil {
+		panic("MockClient.ListAddonRunsFunc not set")
+	}
+	return m.ListAddonRunsFunc(ctx, slug, limit)
 }
 
 func (m *MockClient) DisableAddon(ctx context.Context, slug string) error {

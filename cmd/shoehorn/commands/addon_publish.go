@@ -253,7 +253,7 @@ func publishInTwoSteps(cmd *cobra.Command, client *api.Client, manifest map[stri
 	// in place; it is idempotent and cheap.
 	if pub.Created {
 		if _, enableErr := tui.RunSpinner("Loading addon into the runtime...", func() (any, error) {
-			return nil, client.EnableAddon(cmd.Context(), pub.Slug)
+			return client.EnableAddon(cmd.Context(), pub.Slug)
 		}); enableErr != nil {
 			return fmt.Errorf("load addon after bundle upload: %w", enableErr)
 		}

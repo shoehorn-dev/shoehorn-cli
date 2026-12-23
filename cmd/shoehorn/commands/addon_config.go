@@ -139,8 +139,8 @@ func pushAddonConfig(cmd *cobra.Command, client *api.Client, slug string) error 
 		return fmt.Errorf("marshal merged config: %w", err)
 	}
 
-	_, spinErr := tui.RunSpinner("Updating config...", func() (any, error) {
-		return nil, client.UpdateAddonConfig(cmd.Context(), slug, mergedJSON)
+	result, spinErr := tui.RunSpinner("Updating config...", func() (any, error) {
+		return client.UpdateAddonConfig(cmd.Context(), slug, mergedJSON)
 	})
 	var apiErr *api.APIError
 	if errors.As(spinErr, &apiErr) && apiErr.Code == "SECRET_IN_CONFIG" {
@@ -148,6 +148,9 @@ func pushAddonConfig(cmd *cobra.Command, client *api.Client, slug string) error 
 	}
 	if spinErr != nil {
 		return fmt.Errorf("update addon config: %w", spinErr)
+	}
+	if reason := result.(*api.AddonLoad).LoadError; reason != "" {
+		return fmt.Errorf("the config of addon %q is saved, but the addon didn't load with it: %s", slug, strings.TrimSpace(reason))
 	}
 
 	fmt.Printf("Addon %q config updated.\n", slug)

@@ -215,7 +215,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body, result a
 	}
 
 	// Decode success response
-	if result != nil {
+	if result != nil && resp.StatusCode != http.StatusNoContent {
 		if err := json.Unmarshal(respBody, result); err != nil {
 			return fmt.Errorf("decode response: %w", err)
 		}
