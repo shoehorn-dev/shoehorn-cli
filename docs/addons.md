@@ -17,6 +17,8 @@ View runtime status of an addon.
 shoehorn addon status my-addon
 ```
 
+From Shoehorn 0.8.0 it also shows the limits the addon runs with, and says so when addons are turned off for the whole install.
+
 ## `addon install` / `addon uninstall`
 
 ```bash
@@ -131,6 +133,8 @@ shoehorn addon publish --accept-permissions 'entities:write,https://api.example.
 ```
 
 Keep that list in your pipeline: a later version that asks for more fails there until someone adds the new permission to it.
+
+If the manifest asks for higher limits than this Shoehorn allows, the addon is published and runs with the lower ones. The CLI lists them.
 
 The SDK preview doesn't load addon UI. If there's a `dist/frontend.js`, the CLI doesn't upload it and says so.
 

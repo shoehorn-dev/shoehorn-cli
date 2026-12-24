@@ -44,6 +44,8 @@ type AddonPublishResult struct {
 	AddedPermissions []string `json:"addedPermissions"`
 	Loaded           bool     `json:"loaded"`
 	LoadError        string   `json:"loadError"`
+	// LimitsLowered says which limits the addon asked for and doesn't get on this server.
+	LimitsLowered []string `json:"limitsLowered"`
 }
 
 // PublishAddon publishes an addon's manifest and backend code in one request, with the
@@ -117,6 +119,7 @@ func (c *Client) PublishAddon(ctx context.Context, manifest, backend []byte, acc
 	result.Version = cleanServerText(result.Version, maxServerCode)
 	result.LoadError = cleanServerText(result.LoadError, maxServerMessage)
 	result.AddedPermissions = cleanList(result.AddedPermissions)
+	result.LimitsLowered = cleanList(result.LimitsLowered)
 	return &result, nil
 }
 

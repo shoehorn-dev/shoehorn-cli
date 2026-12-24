@@ -79,6 +79,18 @@ type AddonStatus struct {
 	SyncStatus        string `json:"syncStatus,omitempty"`
 	ConsecutiveErrors int    `json:"consecutiveErrors,omitempty"`
 	AutoDisabled      bool   `json:"autoDisabled,omitempty"`
+
+	// AddonsOff: the operator turned addons off for the whole install.
+	AddonsOff bool `json:"addonsOff,omitempty"`
+	// Limits the loaded addon runs with.
+	Limits *AddonLimits `json:"limits,omitempty"`
+}
+
+// AddonLimits is the most a loaded addon may use.
+type AddonLimits struct {
+	MemoryMB      int `json:"memoryMb"`
+	RouteSeconds  int `json:"routeSeconds"`
+	HTTPPerMinute int `json:"httpPerMinute"`
 }
 
 // AddonLogEntry represents a single log entry from an addon.

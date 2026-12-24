@@ -192,6 +192,9 @@ func printPublishResult(w io.Writer, res *api.AddonPublishResult) {
 	case res.LoadError != "":
 		lines = append(lines, "  It didn't load: "+res.LoadError)
 	}
+	for _, l := range res.LimitsLowered {
+		lines = append(lines, "  Lowered limit, "+l)
+	}
 	for _, l := range lines {
 		_, _ = fmt.Fprintln(w, l) // terminal output; nothing to do if stdout is gone
 	}

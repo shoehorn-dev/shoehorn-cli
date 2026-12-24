@@ -167,6 +167,22 @@ func TestAddonStatus_SaysItIsSwitchedOff(t *testing.T) {
 	}
 }
 
+func TestAddonStatus_LimitsAndAddonsOff(t *testing.T) {
+	addonServer(t, http.MethodGet, "/api/v1/addons/jira-sync/status", 200,
+		`{"slug":"jira-sync","status":"running","enabled":true,"limits":{"memoryMb":128,"routeSeconds":5,"httpPerMinute":200}}`)
+	out, err := runAddonCommand(t, "status", "jira-sync", "--no-interactive")
+	if err != nil || !strings.Contains(out, "128 MB, 5 s a call, 200 HTTP requests a minute") || strings.Contains(out, "turned off") {
+		t.Errorf("printed %q, %v", out, err)
+	}
+
+	addonServer(t, http.MethodGet, "/api/v1/addons/jira-sync/status", 200,
+		`{"slug":"jira-sync","status":"stopped","enabled":true,"addonsOff":true}`)
+	out, err = runAddonCommand(t, "status", "jira-sync", "--no-interactive")
+	if err != nil || !strings.Contains(out, "Addons are turned off on this Shoehorn") || strings.Contains(out, "Limits") {
+		t.Errorf("printed %q, %v", out, err)
+	}
+}
+
 func TestAddonConfigSet_SaysWhenItDoesNotLoad(t *testing.T) {
 	resetAddonConfigFlags(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

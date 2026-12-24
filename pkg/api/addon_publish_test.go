@@ -144,3 +144,23 @@ func TestPublishAddon_OtherErrorsAreAPIErrors(t *testing.T) {
 		t.Fatalf("error = %v, want a 422 BACKEND_REQUIRED APIError", err)
 	}
 }
+
+// The CLI prints each lowered limit, so they are cleaned like the rest of the answer.
+func TestPublishAddon_LimitsLowered(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"slug": "jira-sync", "limitsLowered": []string{"memoryMb: the addon asks for 256,\x1b this Shoehorn allows 128"},
+		})
+	}))
+	defer server.Close()
+
+	res, err := NewClient(server.URL).PublishAddon(context.Background(), []byte(`{}`), nil, nil)
+
+	if err != nil {
+		t.Fatalf("PublishAddon() error = %v", err)
+	}
+	if want := []string{"memoryMb: the addon asks for 256, this Shoehorn allows 128"}; !slices.Equal(res.LimitsLowered, want) {
+		t.Errorf("LimitsLowered = %q, want %q", res.LimitsLowered, want)
+	}
+}

@@ -98,6 +98,10 @@ func runAddonList(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
+func addonLimitsText(l *api.AddonLimits) string {
+	return fmt.Sprintf("%d MB, %d s a call, %d HTTP requests a minute", l.MemoryMB, l.RouteSeconds, l.HTTPPerMinute)
+}
+
 // ─── addon status ───────────────────────────────────────────────────────────
 
 var addonStatusCmd = &cobra.Command{
@@ -147,6 +151,10 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 			fmt.Sprintf(" (%d syncs in a row crashed). Start it again with: shoehorn addon enable %s", status.ConsecutiveErrors, slug)
 	}
 
+	if status.AddonsOff {
+		statusText = "stopped. Addons are turned off on this Shoehorn (addons.enabled)"
+	}
+
 	sections := []tui.DetailSection{
 		{
 			Fields: []tui.Field{
@@ -160,6 +168,10 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 		},
 	}
 
+	if status.Limits != nil {
+		sections[0].Fields = append(sections[0].Fields,
+			tui.Field{Label: "Limits", Value: addonLimitsText(status.Limits)})
+	}
 	if status.LastSyncAt != "" {
 		sections[0].Fields = append(sections[0].Fields,
 			tui.Field{Label: "Last Sync", Value: status.LastSyncAt})

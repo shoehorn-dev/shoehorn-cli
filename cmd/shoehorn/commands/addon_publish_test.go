@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/addon"
+	"github.com/shoehorn-dev/shoehorn-cli/pkg/api"
 )
 
 // writeTestAddonDir creates a minimal addon project directory on disk (a
@@ -376,5 +377,30 @@ func TestAddonPublish_OversizedBundleSendsNothing(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("addon publish error = %v, want the size refusal", err)
+	}
+}
+
+// An addon that asks for more than the install allows is published and runs with less (W3.6).
+func TestPrintPublishResult_LimitsLowered(t *testing.T) {
+	var out bytes.Buffer
+	printPublishResult(&out, &api.AddonPublishResult{
+		Slug: "jira-sync", Version: "1.0.0", Created: true, Loaded: true,
+		LimitsLowered: []string{"memoryMb: the addon asks for 256, this Shoehorn allows 128"},
+	})
+	if want := "  Lowered limit, memoryMb: the addon asks for 256, this Shoehorn allows 128\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("output = %q, want it to contain %q", out.String(), want)
+	}
+
+	out.Reset()
+	printPublishResult(&out, &api.AddonPublishResult{Slug: "jira-sync", Version: "1.0.0", Loaded: true})
+	if strings.Contains(out.String(), "limit") {
+		t.Errorf("output mentions limits when none were lowered: %q", out.String())
+	}
+}
+
+func TestAddonLimitsText(t *testing.T) {
+	got := addonLimitsText(&api.AddonLimits{MemoryMB: 128, RouteSeconds: 5, HTTPPerMinute: 200})
+	if want := "128 MB, 5 s a call, 200 HTTP requests a minute"; got != want {
+		t.Errorf("addonLimitsText() = %q, want %q", got, want)
 	}
 }
