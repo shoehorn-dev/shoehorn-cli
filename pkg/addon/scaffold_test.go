@@ -82,26 +82,17 @@ func TestScaffold_Declarative_NoTypeScript(t *testing.T) {
 	}
 }
 
-func TestScaffold_Full_HasPostgresExample(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "postgres-mgr")
+// The full tier promised databases and events that Shoehorn doesn't have (W4.1).
+func TestScaffold_RefusesTheFullTier(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "my-addon")
 
-	err := Scaffold(ScaffoldConfig{
-		Name: "postgres-mgr",
-		Tier: TierFull,
-		Dir:  target,
-	})
-	if err != nil {
-		t.Fatalf("Scaffold() = %v", err)
+	err := Scaffold(ScaffoldConfig{Name: "my-addon", Tier: "full", Dir: target})
+
+	if err == nil || !strings.Contains(err.Error(), "use declarative or scripted") {
+		t.Errorf("Scaffold() = %v, want it to name the tiers there are", err)
 	}
-
-	content, err := os.ReadFile(filepath.Join(target, "src/index.ts"))
-	if err != nil {
-		t.Fatalf("read index.ts: %v", err)
-	}
-
-	if !strings.Contains(string(content), "ctx.postgres") {
-		t.Error("full-tier addon should reference ctx.postgres in template")
+	if _, statErr := os.Stat(target); !os.IsNotExist(statErr) {
+		t.Errorf("a refused scaffold left %s behind", target)
 	}
 }
 
@@ -226,7 +217,7 @@ func TestGenerateManifestJSON_ValidOutput(t *testing.T) {
 
 // Parametric test: all tiers produce valid scaffolds
 func TestScaffold_AllTiers_Parametric(t *testing.T) {
-	tiers := []Tier{TierDeclarative, TierScripted, TierFull}
+	tiers := []Tier{TierDeclarative, TierScripted}
 	for _, tier := range tiers {
 		t.Run(string(tier), func(t *testing.T) {
 			dir := t.TempDir()

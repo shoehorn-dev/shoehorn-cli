@@ -16,7 +16,6 @@ var addonInitCmd = &cobra.Command{
 
 Examples:
   shoehorn addon init my-addon
-  shoehorn addon init my-addon --tier full
   shoehorn addon init my-integration --tier declarative`,
 	Args: cobra.ExactArgs(1),
 	RunE: runAddonInit,
@@ -31,7 +30,7 @@ func runAddonInit(_ *cobra.Command, args []string) error {
 	}
 
 	if !addon.ValidTiers[tier] {
-		return fmt.Errorf("invalid tier %q: use declarative, scripted, or full", addonInitTier)
+		return fmt.Errorf("invalid tier %q: use declarative or scripted", addonInitTier)
 	}
 
 	cfg := addon.ScaffoldConfig{
@@ -51,7 +50,7 @@ func runAddonInit(_ *cobra.Command, args []string) error {
 		fmt.Println("Next steps:")
 		fmt.Println("  1. Edit manifest.json with your integration config")
 		fmt.Println("  2. shoehorn addon publish")
-	case addon.TierScripted, addon.TierFull:
+	case addon.TierScripted:
 		fmt.Println("Next steps:")
 		fmt.Printf("  1. cd %s\n", name)
 		fmt.Println("  2. npm install")
@@ -65,6 +64,6 @@ func runAddonInit(_ *cobra.Command, args []string) error {
 
 func init() {
 	addonInitCmd.Flags().StringVar(&addonInitTier, "tier", "scripted",
-		"addon tier: declarative, scripted, or full")
+		"addon tier: declarative or scripted")
 	addonCmd.AddCommand(addonInitCmd)
 }

@@ -17,14 +17,12 @@ type Tier string
 const (
 	TierDeclarative Tier = "declarative"
 	TierScripted    Tier = "scripted"
-	TierFull        Tier = "full"
 )
 
 // ValidTiers is the set of valid tiers.
 var ValidTiers = map[Tier]bool{
 	TierDeclarative: true,
 	TierScripted:    true,
-	TierFull:        true,
 }
 
 // slugRegexp validates addon slugs (kebab-case, 3-50 chars).
@@ -33,7 +31,7 @@ var slugRegexp = regexp.MustCompile(`^[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
 // ScaffoldConfig holds the configuration for scaffolding a new addon.
 type ScaffoldConfig struct {
 	Name string // Addon slug (kebab-case)
-	Tier Tier   // declarative, scripted, full
+	Tier Tier   // declarative or scripted
 	Dir  string // Output directory (defaults to Name)
 }
 
@@ -51,7 +49,7 @@ func Scaffold(cfg ScaffoldConfig) error {
 		return err
 	}
 	if !ValidTiers[cfg.Tier] {
-		return fmt.Errorf("invalid tier %q: must be declarative, scripted, or full", cfg.Tier)
+		return fmt.Errorf("invalid tier %q: use declarative or scripted", cfg.Tier)
 	}
 
 	dir := cfg.Dir
@@ -116,7 +114,7 @@ func scaffoldFiles(cfg ScaffoldConfig) (map[string]string, error) {
 		// Declarative addons are YAML-only, no TypeScript
 		// manifest.json is all that's needed
 
-	case TierScripted, TierFull:
+	case TierScripted:
 		pkg, err := renderTemplate(packageJSONTemplate, data)
 		if err != nil {
 			return nil, fmt.Errorf("package.json: %w", err)
@@ -125,11 +123,7 @@ func scaffoldFiles(cfg ScaffoldConfig) (map[string]string, error) {
 		files["tsconfig.json"] = tsconfigContent
 		files["esbuild.config.mjs"] = esbuildConfigContent
 
-		tmpl := indexTSTemplate
-		if cfg.Tier == TierFull {
-			tmpl = indexTSFullTemplate
-		}
-		indexTS, err := renderTemplate(tmpl, data)
+		indexTS, err := renderTemplate(indexTSTemplate, data)
 		if err != nil {
 			return nil, fmt.Errorf("src/index.ts: %w", err)
 		}
@@ -333,64 +327,6 @@ export function sync(): { synced: number } {
 }
 `
 
-var indexTSFullTemplate = `/**
- * {{.DisplayName}} - Shoehorn Addon (full)
- *
- * Full-tier addon with access to external resources (Postgres, Kafka, etc.)
- * Runtime contract: functions receive/return JS objects. ctx.* host functions available.
- */
-
-// Addon context provided by Shoehorn runtime
-declare const ctx: {
-  log: { info: (msg: string) => void; warn: (msg: string) => void; error: (msg: string) => void; debug: (msg: string) => void };
-  config: { get: (key: string) => string };
-  http: { request: (method: string, url: string, opts?: { body?: string; headers?: Record<string, string>; timeout?: number }) => { status: number; body: unknown; headers?: Record<string, string> } };
-  entities: {
-    list: (filter?: { type?: string; limit?: number; offset?: number }) => { entities: unknown[]; total: number };
-    get: (id: string) => { entity: unknown };
-    upsert: (entity: { serviceId: string; name: string; type: string; description?: string; tags?: string[]; links?: { name: string; url: string; icon?: string }[] }) => { entity: unknown; status: string };
-    delete: (id: string) => { status: string };
-  };
-  addon: { id: string; version: string; tier: string };
-};
-
-interface RouteRequest {
-  method: string;
-  path: string;
-  headers?: Record<string, string>;
-  query?: Record<string, string>;
-  body?: string;
-}
-
-interface RouteResponse {
-  status: number;
-  body: unknown;
-  headers?: Record<string, string>;
-}
-
-/**
- * Handle incoming HTTP requests routed to this addon.
- */
-export function handleRoute(request: RouteRequest): RouteResponse {
-  ctx.log.info('Request: ' + request.method + ' ' + request.path);
-
-  if (request.path === '/ping') {
-    return { status: 200, body: { message: 'pong', addon: '{{.Name}}' } };
-  }
-
-  return { status: 404, body: { error: 'not found' } };
-}
-
-/**
- * Sync function called on schedule (if configured in manifest).
- * For full-tier addons, ctx.postgres and ctx.kafka are also available.
- */
-export function sync(): { synced: number } {
-  ctx.log.info('Starting sync...');
-  return { synced: 0 };
-}
-`
-
 var readmeTemplate = `# {{.DisplayName}}
 
 A Shoehorn addon (tier: {{.Tier}}).
@@ -398,7 +334,7 @@ A Shoehorn addon (tier: {{.Tier}}).
 ## Development
 
 ` + "```" + `bash
-# Install dependencies (scripted/full only)
+# Install dependencies (scripted only)
 npm install
 
 # Build the addon bundle

@@ -20,7 +20,7 @@ type BuildResult struct {
 }
 
 // ValidateBuildPrereqs checks that the working directory contains
-// manifest.json and package.json (required for scripted/full addons).
+// manifest.json and package.json (required for scripted addons).
 func ValidateBuildPrereqs(dir string) error {
 	if _, err := os.Stat(filepath.Join(dir, "manifest.json")); os.IsNotExist(err) {
 		return fmt.Errorf("no manifest.json found in %s - run this from an addon project directory", dir)
