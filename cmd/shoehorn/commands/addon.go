@@ -1,9 +1,15 @@
 package commands
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/table"
@@ -12,6 +18,7 @@ import (
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/tui"
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/ui"
 	"github.com/spf13/cobra"
+	"go.uber.org/zap"
 	"golang.org/x/term"
 )
 
@@ -60,18 +67,19 @@ func runAddonList(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 
-	colNames := []string{"Slug", "Kind", "Version", "Enabled", "Status"}
+	colNames := []string{"Slug", "Kind", "Version", "Enabled", "Status", "Last sync"}
 	rows := make([][]string, len(addons))
 	for i, a := range addons {
 		enabled := "yes"
 		if !a.Enabled {
 			enabled = "no"
 		}
-		status := a.AddonStatus
+		status := addonLine(a.AddonStatus)
 		if status == "" {
 			status = "-"
 		}
-		rows[i] = []string{a.Slug, a.Kind, a.Version, enabled, status}
+		rows[i] = []string{addonLine(a.Slug), addonLine(a.Kind), addonLine(a.Version), enabled, status,
+			lastSyncText(a.SyncStatus, a.LastSyncReason, a.LastSyncErrorCode, a.LastSyncItems)}
 	}
 
 	if mode == ui.ModeInteractive {
@@ -81,6 +89,7 @@ func runAddonList(cmd *cobra.Command, _ []string) error {
 			{Title: "Version", Width: 10},
 			{Title: "Enabled", Width: 8},
 			{Title: "Status", Width: 12},
+			{Title: "Last sync", Width: 30},
 		}
 		tuiRows := make([]table.Row, len(rows))
 		for i, r := range rows {
@@ -95,6 +104,63 @@ func runAddonList(cmd *cobra.Command, _ []string) error {
 	}
 
 	ui.RenderTable(colNames, rows)
+	return nil
+}
+
+// lastSyncText says how an addon's last sync ended: "ok, 42 items", "failed (threw, UPSTREAM)",
+// or a dash when nothing has synced or the server doesn't say.
+func lastSyncText(syncStatus, reason, code string, items *int64) string {
+	switch syncStatus {
+	case "ok":
+		if items == nil {
+			return "ok"
+		}
+		if *items == 1 {
+			return "ok, 1 item"
+		}
+		return fmt.Sprintf("ok, %d items", *items)
+	case api.AddonRunFailed:
+		if how := runReason(api.AddonRun{Reason: reason, ErrorCode: code}); how != "" {
+			return "failed (" + how + ")"
+		}
+		return "failed"
+	}
+	return "-"
+}
+
+// errAddonNotInstalled is the status of an addon nobody installed. The status route answers such
+// a slug with 200 and "not_loaded", which read as an installed addon that isn't running.
+type errAddonNotInstalled struct{ slug string }
+
+func (e *errAddonNotInstalled) Error() string {
+	return fmt.Sprintf("addon %q isn't installed", e.slug)
+}
+
+// addStoredFacts adds what the addon's installation says to its status: name, version, schedule
+// and how the last sync ended. A Shoehorn before 0.8.0 has none of it, and a caller who may not
+// read the installation still gets the status, so a failed read only shows with --debug. The one
+// answer that isn't passed over is the server saying the addon isn't installed.
+func addStoredFacts(ctx context.Context, client *api.Client, slug string, status *api.AddonStatus) error {
+	inst, err := client.GetInstalledAddon(ctx, slug)
+	var apiErr *api.APIError
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound && apiErr.Code == "NOT_FOUND" {
+		return &errAddonNotInstalled{slug: slug}
+	}
+	if err != nil {
+		Logger.Debug("addon status shown without its installation", zap.String("slug", slug), zap.Error(err))
+		return nil
+	}
+	status.Name, status.Version, status.Schedule = inst.Name, inst.Version, inst.Schedule
+	status.LastSyncReason, status.LastSyncErrorCode, status.LastSyncItems = inst.LastSyncReason, inst.LastSyncErrorCode, inst.LastSyncItems
+	if status.AddonStatus == "" {
+		status.AddonStatus = inst.AddonStatus
+	}
+	if status.SyncStatus == "" {
+		status.SyncStatus = inst.SyncStatus
+	}
+	if status.LastSyncAt == "" {
+		status.LastSyncAt = inst.LastSyncAt
+	}
 	return nil
 }
 
@@ -119,8 +185,20 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	result, spinErr := tui.RunSpinner("Loading status...", func() (any, error) {
-		return client.GetAddonStatus(cmd.Context(), slug)
+		status, err := client.GetAddonStatus(cmd.Context(), slug)
+		if err != nil {
+			return nil, err
+		}
+		if err := addStoredFacts(cmd.Context(), client, slug, status); err != nil {
+			return nil, err
+		}
+		return status, nil
 	})
+	var missing *errAddonNotInstalled
+	if errors.As(spinErr, &missing) {
+		cmd.SilenceUsage = true
+		return missing
+	}
 	if spinErr != nil {
 		return fmt.Errorf("get addon status: %w", spinErr)
 	}
@@ -145,8 +223,14 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 		memStr = addon.FormatBuildSize(status.VMMemory)
 	}
 
-	statusText := tui.StatusColor(status.Status).Render(status.Status)
-	if status.AutoDisabled {
+	// The stored status is the addon's; status.Status is what the pod that answered runs.
+	shown := status.AddonStatus
+	if shown == "" {
+		shown = status.Status
+	}
+	shown = addonLine(shown)
+	statusText := tui.StatusColor(shown).Render(shown)
+	if status.AutoDisabled || status.AddonStatus == "switched_off" {
 		statusText = tui.ErrorStyle.Render("switched off") +
 			fmt.Sprintf(" (%d syncs in a row crashed). Start it again with: shoehorn addon enable %s", status.ConsecutiveErrors, slug)
 	}
@@ -158,7 +242,7 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 	sections := []tui.DetailSection{
 		{
 			Fields: []tui.Field{
-				{Label: "Slug", Value: status.Slug},
+				{Label: "Slug", Value: slug},
 				{Label: "Status", Value: statusText},
 				{Label: "Enabled", Value: enabled},
 				{Label: "Executions", Value: fmt.Sprintf("%d", status.ExecCount)},
@@ -172,13 +256,25 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 		sections[0].Fields = append(sections[0].Fields,
 			tui.Field{Label: "Limits", Value: addonLimitsText(status.Limits)})
 	}
+	if status.Name != "" {
+		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Name", Value: addonLine(status.Name)})
+	}
+	if status.Version != "" {
+		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Version", Value: addonLine(status.Version)})
+	}
+	if status.Schedule != "" {
+		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Schedule", Value: addonLine(status.Schedule)})
+	}
 	if status.LastSyncAt != "" {
-		sections[0].Fields = append(sections[0].Fields,
-			tui.Field{Label: "Last Sync", Value: status.LastSyncAt})
+		lastSync := addonLine(status.LastSyncAt)
+		if how := lastSyncText(status.SyncStatus, status.LastSyncReason, status.LastSyncErrorCode, status.LastSyncItems); how != "-" {
+			lastSync += ", " + how
+		}
+		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Last Sync", Value: lastSync})
 	}
 	if status.LastError != "" {
 		sections[0].Fields = append(sections[0].Fields,
-			tui.Field{Label: "Last Error", Value: tui.ErrorStyle.Render(status.LastError)})
+			tui.Field{Label: "Last Error", Value: tui.ErrorStyle.Render(addonLine(status.LastError))})
 	}
 
 	fmt.Println(tui.RenderDetail(slug, sections))
@@ -208,7 +304,7 @@ func runAddonInstall(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("install addon: %w", spinErr)
 	}
 	if reason := result.(*api.Addon).LoadError; reason != "" {
-		return fmt.Errorf("addon %q is installed, but it didn't load: %s", slug, strings.TrimSpace(reason))
+		return fmt.Errorf("addon %q is installed, but it didn't load: %s", slug, strings.TrimSpace(addonLine(reason)))
 	}
 
 	fmt.Printf("Addon %q installed successfully.\n", slug)
@@ -292,7 +388,7 @@ func runAddonEnable(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("enable addon: %w", spinErr)
 	}
 	if reason := result.(*api.AddonLoad).LoadError; reason != "" {
-		return fmt.Errorf("addon %q is enabled, but it didn't load: %s", slug, strings.TrimSpace(reason))
+		return fmt.Errorf("addon %q is enabled, but it didn't load: %s", slug, strings.TrimSpace(addonLine(reason)))
 	}
 
 	fmt.Printf("Addon %q enabled.\n", slug)
@@ -354,25 +450,49 @@ func runAddonReload(cmd *cobra.Command, _ []string) error {
 
 	reload := result.(*api.ReloadResult)
 
-	mode := ui.DetectMode(Interactive(), NoInteractive(), OutputFormat())
-	if mode == ui.ModeJSON {
-		return ui.RenderJSON(reload)
+	switch ui.DetectMode(Interactive(), NoInteractive(), OutputFormat()) {
+	case ui.ModeJSON:
+		err = ui.RenderJSON(reload)
+	case ui.ModeYAML:
+		err = ui.RenderYAML(reload)
+	default:
+		printReload(reload)
 	}
-	if mode == ui.ModeYAML {
-		return ui.RenderYAML(reload)
+	if err != nil {
+		return err
 	}
+	return reloadFailure(cmd, reload)
+}
 
+func printReload(reload *api.ReloadResult) {
 	if len(reload.Reloaded) == 0 && len(reload.Failed) == 0 {
 		fmt.Println("No enabled addons to reload.")
-		return nil
+		return
 	}
 	for _, slug := range reload.Reloaded {
-		fmt.Printf("  %s reloaded.\n", slug)
+		fmt.Printf("  %s reloaded.\n", addonLine(slug))
 	}
-	for slug, reason := range reload.Failed {
-		fmt.Printf("  %s failed: %s\n", slug, tui.ErrorStyle.Render(reason))
+	for _, slug := range slices.Sorted(maps.Keys(reload.Failed)) {
+		fmt.Printf("  %s failed: %s\n", addonLine(slug), tui.ErrorStyle.Render(addonLine(reload.Failed[slug])))
 	}
-	return nil
+}
+
+// reloadFailure is the command's error when an addon didn't load. The server answers 200 for a
+// reload that left some of them not running, so a script has only the exit code to go by.
+func reloadFailure(cmd *cobra.Command, reload *api.ReloadResult) error {
+	if len(reload.Failed) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(reload.Failed))
+	for _, slug := range slices.Sorted(maps.Keys(reload.Failed)) {
+		names = append(names, addonLine(slug))
+	}
+	noun := "addons"
+	if total := len(reload.Reloaded) + len(reload.Failed); total == 1 {
+		noun = "addon"
+	}
+	cmd.SilenceUsage = true
+	return fmt.Errorf("%d of %d %s didn't load: %s", len(names), len(reload.Reloaded)+len(reload.Failed), noun, strings.Join(names, ", "))
 }
 
 // ─── addon logs ─────────────────────────────────────────────────────────────
@@ -381,9 +501,11 @@ var addonLogsLimit int
 
 var addonLogsCmd = &cobra.Command{
 	Use:   "logs <slug>",
-	Short: "View addon logs",
-	Args:  cobra.ExactArgs(1),
-	RunE:  runAddonLogs,
+	Short: "Show the newest lines an addon logged",
+	Long: `Shows the newest lines an addon logged, oldest first. The API pod that answers
+keeps the last 100 of each addon; --limit shows fewer.`,
+	Args: cobra.ExactArgs(1),
+	RunE: runAddonLogs,
 }
 
 func runAddonLogs(cmd *cobra.Command, args []string) error {
@@ -396,6 +518,11 @@ func runAddonLogs(cmd *cobra.Command, args []string) error {
 	result, spinErr := tui.RunSpinner("Loading logs...", func() (any, error) {
 		return client.GetAddonLogs(cmd.Context(), slug, addonLogsLimit)
 	})
+	if errors.Is(spinErr, api.ErrAddonNotLoaded) {
+		// "No log entries found." would read as an addon that ran and said nothing.
+		cmd.SilenceUsage = true
+		return fmt.Errorf("addon %q isn't loaded: there is no log to show. See why with: shoehorn addon status %s", slug, slug)
+	}
 	if spinErr != nil {
 		return fmt.Errorf("get addon logs: %w", spinErr)
 	}
@@ -417,9 +544,25 @@ func runAddonLogs(cmd *cobra.Command, args []string) error {
 
 	for _, e := range entries {
 		levelStr := formatLogLevel(e.Level)
-		fmt.Printf("%s  %s  %s\n", e.Timestamp, levelStr, e.Message)
+		fmt.Printf("%s  %s  %s%s\n", addonLine(e.Timestamp), levelStr, addonLine(e.Message), logFieldsText(e))
 	}
 	return nil
+}
+
+// logFieldsText is what follows a line's message: its fields as one JSON object, or a note that
+// the addon passed fields that couldn't be written. Empty for a line without fields.
+func logFieldsText(e *api.AddonLogEntry) string {
+	if e.FieldsLeftOut {
+		return "  (its fields couldn't be written)"
+	}
+	if len(e.Fields) == 0 {
+		return ""
+	}
+	fields, err := json.Marshal(e.Fields)
+	if err != nil {
+		return ""
+	}
+	return "  " + addonLine(string(fields))
 }
 
 // ─── addon browse ───────────────────────────────────────────────────────────
@@ -461,7 +604,7 @@ func runAddonBrowse(cmd *cobra.Command, _ []string) error {
 	colNames := []string{"Slug", "Name", "Version", "Category", "Tier"}
 	rows := make([][]string, len(items))
 	for i, item := range items {
-		rows[i] = []string{item.Slug, item.Name, item.Version, item.Category, item.Tier}
+		rows[i] = []string{addonLine(item.Slug), addonLine(item.Name), addonLine(item.Version), addonLine(item.Category), addonLine(item.Tier)}
 	}
 
 	if mode == ui.ModeInteractive {
@@ -491,7 +634,7 @@ func runAddonBrowse(cmd *cobra.Command, _ []string) error {
 // ─── Registration ───────────────────────────────────────────────────────────
 
 func init() {
-	addonLogsCmd.Flags().IntVar(&addonLogsLimit, "limit", 100, "number of log entries to fetch")
+	addonLogsCmd.Flags().IntVar(&addonLogsLimit, "limit", 100, "how many of the newest lines to show, 100 at most")
 
 	addonCmd.AddCommand(addonListCmd)
 	addonCmd.AddCommand(addonStatusCmd)
@@ -519,6 +662,6 @@ func formatLogLevel(level string) string {
 	case "debug":
 		return tui.MutedStyle.Render("DBG")
 	default:
-		return level
+		return addonLine(level)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/addon"
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/api"
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/tui"
+	"github.com/shoehorn-dev/shoehorn-cli/pkg/ui"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -91,13 +92,33 @@ func runAddonPublish(cmd *cobra.Command, _ []string) error {
 	if errors.Is(err, api.ErrPublishEndpointMissing) {
 		return publishInTwoSteps(cmd, client, manifest, backend, frontend)
 	}
+	var problems *api.ManifestProblemsError
+	if errors.As(err, &problems) {
+		cmd.SilenceUsage = true
+		return errors.New("not published: " + printManifestProblems(cmd.ErrOrStderr(), problems))
+	}
 	if err != nil {
 		return fmt.Errorf("publish addon: %w", err)
 	}
-	printPublishResult(cmd.OutOrStdout(), res)
-
-	if frontend != nil {
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "dist/frontend.js wasn't uploaded: the SDK preview doesn't load addon UI.")
+	switch ui.DetectMode(Interactive(), NoInteractive(), OutputFormat()) {
+	case ui.ModeJSON:
+		err = ui.RenderJSON(res)
+	case ui.ModeYAML:
+		err = ui.RenderYAML(res)
+	default:
+		printPublishResult(cmd.OutOrStdout(), res)
+		if frontend != nil {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "dist/frontend.js wasn't uploaded: the SDK preview doesn't load addon UI.")
+		}
+	}
+	if err != nil {
+		return err
+	}
+	// The version is stored either way. One that didn't load isn't running, so a pipeline has to
+	// stop here, as it does for install, enable and config --set.
+	if res.LoadError != "" {
+		cmd.SilenceUsage = true
+		return fmt.Errorf("addon %q is published, but it didn't load: %s", res.Slug, res.LoadError)
 	}
 	return nil
 }

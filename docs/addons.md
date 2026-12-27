@@ -2,7 +2,7 @@
 
 ## `addon list`
 
-List installed addons.
+List installed addons. From Shoehorn 0.8.0 the Last sync column says how each addon's last sync ended, such as `ok, 42 items` or `failed (threw, UPSTREAM)`.
 
 ```bash
 shoehorn addon list
@@ -11,13 +11,16 @@ shoehorn addon list --output json
 
 ## `addon status`
 
-View runtime status of an addon.
+View the status of an addon.
 
 ```bash
 shoehorn addon status my-addon
+shoehorn addon status my-addon -o json
 ```
 
-From Shoehorn 0.8.0 it also shows the limits the addon runs with, and says so when addons are turned off for the whole install.
+From Shoehorn 0.8.0 the status is the stored one, in the words `addon list` uses: `running`, `error`, `stopped`, `switched_off` or `loading`. It also shows the addon's name, version and schedule, how the last sync ended (`ok, 42 items` or `failed (threw, UPSTREAM)`), the limits the addon runs with, and says so when addons are turned off for the whole install. `-o json` gives all of it in one document.
+
+The command fails for an addon that isn't installed.
 
 ## `addon install` / `addon uninstall`
 
@@ -41,24 +44,24 @@ From Shoehorn 0.8.0, `install`, `enable` and `config --set` fail with the reason
 
 ## `addon sync`
 
-Run an addon's sync now instead of waiting for its schedule. Prints how it went, and fails when the sync fails.
+Run an addon's sync now instead of waiting for its schedule. Prints how it went, and fails when the sync fails. A sync that takes longer than 20 seconds is waited for, up to 45 seconds more, also while Shoehorn restarts or can't be reached for a moment. If the sync has no outcome by then, the command fails, names the run and tells you to look at `addon runs`. That is a sync that is still going, or one that a reload, a disable or a restart stopped: Shoehorn keeps no record of those.
 
 ```bash
 shoehorn addon sync my-addon
 ```
 
-A sync that takes longer than 20 seconds goes on without the CLI. See how it ended with `addon runs`. Needs Shoehorn 0.8.0 and a token with `marketplace:write`.
+Needs Shoehorn 0.8.0 and a token with `marketplace:write`.
 
 ## `addon runs`
 
-List an addon's last syncs, newest first. Shoehorn keeps the last 50.
+List an addon's last syncs, newest first. Shoehorn keeps the last 50. The Reason column says how a failed one failed (`threw`, `timed_out`, `crashed` or `reported`) and, when its code let a Shoehorn error through, which kind, as in `threw, UPSTREAM`.
 
 ```bash
 shoehorn addon runs my-addon
 shoehorn addon runs my-addon --limit 5 --output json
 ```
 
-Needs Shoehorn 0.8.0 and a token with `marketplace:write`.
+Needs Shoehorn 0.8.0. A token with `marketplace:read` gets the runs without the error text and the message; `marketplace:write` gets all of it.
 
 ## `addon reload`
 
@@ -71,6 +74,8 @@ older versions, run this after an API restart or upgrade.
 ```bash
 shoehorn addon reload
 ```
+
+The command fails when an addon didn't load, and names it.
 
 ## `addon config`
 
@@ -92,10 +97,19 @@ Set, list, or delete an addon's secret values (API tokens, credentials).
 Values are never returned once set -- only key names can be listed.
 
 ```bash
-shoehorn addon secret set my-addon api_token s3cr3t
+shoehorn addon secret set my-addon api_token      # asks for the value, typed unseen
 shoehorn addon secret list my-addon
 shoehorn addon secret delete my-addon api_token
 ```
+
+In a script, pipe the value in or read it from a file:
+
+```bash
+printf '%s' "$API_TOKEN" | shoehorn addon secret set my-addon api_token
+shoehorn addon secret set my-addon api_token < token.txt
+```
+
+The line ending at the end of the input is dropped, and an empty value is refused. A value can still be the last argument (`secret set my-addon api_token s3cr3t`), but then it stays in your shell history and other users of the machine can see it while the command runs. A lone `-` as the value means standard input.
 
 From Shoehorn 0.8.0, the addon has to be installed, and `secret set` takes only a key the addon's manifest declares as a secret field. Any other key is refused with the list of secrets it does declare.
 
@@ -103,16 +117,22 @@ Secrets need a token with `marketplace:write`, like config. Tokens with only `ad
 
 ## `addon logs`
 
-View recent logs for an addon. From Shoehorn 0.8.0 this needs a token with `marketplace:write`.
+Show the newest lines an addon logged, oldest first. From Shoehorn 0.8.0 this needs a token with `marketplace:write`.
 
 ```bash
 shoehorn addon logs my-addon
-shoehorn addon logs my-addon --limit 50
+shoehorn addon logs my-addon --limit 20
 ```
+
+From Shoehorn 0.8.0 a line's fields follow its message, as JSON. `-o json` has them under `fields`. It also says where a line came from: `runId` for a line a sync wrote, which is the `id` of that run in `shoehorn addon runs -o json`, and `requestId` for a line a route or webhook call wrote.
+
+An addon that isn't loaded has no log: it isn't installed, is disabled, or didn't load. From Shoehorn 0.8.0 the command fails for one and points you to `shoehorn addon status`, which says why.
+
+The API pod that answers keeps the last 100 lines of each addon, and loses them when it restarts. `--limit` shows fewer. For what a sync said and how it ended, `shoehorn addon runs` has the last 50 runs, and those survive a restart.
 
 ## `addon browse`
 
-Browse the addon marketplace.
+Browse the addon marketplace. Lists every addon, also when the marketplace has more than one page of them.
 
 ```bash
 shoehorn addon browse
@@ -136,15 +156,48 @@ Keep that list in your pipeline: a later version that asks for more fails there 
 
 If the manifest asks for higher limits than this Shoehorn allows, the addon is published and runs with the lower ones. The CLI lists them.
 
+The version is stored also when its code then doesn't load. The command prints why and fails, and a pipeline stops there. `-o json` prints the answer as JSON.
+
 The SDK preview doesn't load addon UI. If there's a `dist/frontend.js`, the CLI doesn't upload it and says so.
 
 Against a Shoehorn API older than 0.8.0, the CLI publishes the manifest and the code in two steps, `dist/frontend.js` included, as it did before.
 
 From Shoehorn 0.8.0, publishing needs the `marketplace:admin` scope. Addon code runs inside the Shoehorn API, so `marketplace:write` installs and configures addons but no longer publishes them. A personal access token can carry `marketplace:admin` if you hold the `marketplace:admin` or `tenant:admin` role, and it stops publishing as soon as you lose that role.
 
+From Shoehorn 0.8.0 a publish is refused when the manifest has a field Shoehorn doesn't know, or one that does nothing. The CLI prints every problem on its own line:
+
+```
+manifest.json has 2 problems:
+  - addon.permisions isn't a manifest field. Did you mean addon.permissions?
+  - addon.routes does nothing: handleRoute gets every request under the addon's URL. Remove it
+```
+
+## `addon validate`
+
+Check an addon as publishing would, without publishing it. Nothing is stored and nothing is loaded.
+
+```bash
+shoehorn addon validate
+shoehorn addon validate --dir ./my-addon
+```
+
+It sends `manifest.json`, and `dist/addon.js` if it's built, and prints what publishing would answer: the manifest's problems, the permissions a new version adds, and the limits this Shoehorn lowers.
+
+```
+Ready to publish: "my-addon" 0.2.0 would replace the published version.
+Publishing asks you to accept these permissions:
+  - entities:write
+In a pipeline, publish with --accept-permissions 'entities:write'.
+Nothing was stored.
+```
+
+It exits 1 when publishing would be refused, so you can run it in a pipeline before the publish step. Before the code is built it checks the manifest alone, and tells you when the addon has no code anywhere yet.
+
+It needs Shoehorn 0.8.0 and the `marketplace:admin` scope, as publishing does. An older Shoehorn can't check an addon without publishing it, and the CLI says so and sends nothing else.
+
 ## `addon init` / `addon build` / `addon dev`
 
-Scaffold, build, and develop addons locally.
+Start, build and develop addons locally.
 
 ```bash
 shoehorn addon init my-addon
@@ -152,3 +205,7 @@ shoehorn addon build
 shoehorn addon build --dir ./addons/my-addon
 shoehorn addon dev
 ```
+
+`addon init` makes a project that installs, type-checks, tests and builds as it is: `manifest.json`, `src/index.ts` with one route and a sync, `src/index.test.ts` on the SDK's mock, the esbuild and TypeScript setup, and `AGENTS.md` with a `CLAUDE.md` that imports it, for coding assistants. The type check leaves out the DOM and Node, so an API the sandbox lacks is a type error. `--tier declarative` makes a manifest and no code. `--sdk <folder or tarball>` installs the SDK from there instead of npm, for work on the SDK itself.
+
+`addon dev` runs the project's `npm run dev` and rebuilds the bundle on every change until you stop it with Ctrl+C or a termination signal. A dev script that is still running five seconds after that is killed. Nothing is sent to Shoehorn. A build that fails removes the bundle, so you can't publish the one from before the mistake. If the script ends by itself, the command says so and fails: a project made by an older `addon init` has a dev script that builds once and stops.

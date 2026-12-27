@@ -1,0 +1,15 @@
+# {{.DisplayName}}
+
+A declarative Shoehorn addon: `manifest.json` is all of it. There is no code to build or test.
+
+## Commands
+
+- `shoehorn addon validate`: asks Shoehorn what publishing would answer, and changes nothing.
+- `shoehorn addon publish`: sends `manifest.json` to Shoehorn.
+
+## Rules that are easy to get wrong
+
+- https://docs.shoehorn.dev/catalog/addon-manifests has every field of the manifest. A field it doesn't list is refused.
+- The addon may do only what `permissions` in the manifest allows.
+- Settings an admin fills in are declared under `addon.config`. Never put a credential in the manifest: declare it with `"type": "secret"` and let the admin set it in Shoehorn.
+- For anything that needs code, start a scripted addon: `shoehorn addon init {{.Name}}` without `--tier`.

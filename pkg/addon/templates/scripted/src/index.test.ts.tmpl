@@ -1,0 +1,38 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { AddonContext } from '{{.SDKPackage}}/backend';
+import { createMockCtx, type MockCtxResult } from '{{.SDKPackage}}/testing';
+import manifest from '../manifest.json';
+import { handleRoute, sync } from './index.js';
+
+// The mock applies this addon's own manifest the way Shoehorn does: a call the manifest doesn't
+// allow fails here as it would in production.
+let mock: MockCtxResult;
+
+beforeEach(() => {
+  mock = createMockCtx({ manifest });
+  (globalThis as { ctx?: AddonContext }).ctx = mock.ctx;
+});
+
+describe('handleRoute', () => {
+  it('answers /ping', () => {
+    const answer = handleRoute({ method: 'GET', path: '/ping', query: {}, headers: {} });
+
+    expect(answer.status).toBe(200);
+    expect(answer.body).toEqual({ message: 'pong', addon: '{{.Name}}' });
+  });
+
+  it("answers 404 for a path it doesn't serve", () => {
+    const answer = handleRoute({ method: 'GET', path: '/nothing-here', query: {}, headers: {} });
+
+    expect(answer.status).toBe(404);
+  });
+});
+
+describe('sync', () => {
+  it('succeeds and logs what it did', () => {
+    const result = sync();
+
+    expect(result.success).toBe(true);
+    expect(mock.logs).toContainEqual({ level: 'info', message: 'sync ran', fields: { entitiesInCatalog: 0 } });
+  });
+});

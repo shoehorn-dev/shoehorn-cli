@@ -9,7 +9,8 @@ import (
 )
 
 func TestValidateSlug_Valid(t *testing.T) {
-	valid := []string{"my-addon", "jira-sync", "postgres-manager", "abc", "a-b-c", "addon123"}
+	valid := []string{"my-addon", "jira-sync", "postgres-manager", "abc", "a-b-c", "addon123", "a1b", "a--b",
+		strings.Repeat("a", 64)}
 	for _, slug := range valid {
 		if err := ValidateSlug(slug); err != nil {
 			t.Errorf("ValidateSlug(%q) = %v, want nil", slug, err)
@@ -17,14 +18,90 @@ func TestValidateSlug_Valid(t *testing.T) {
 	}
 }
 
+// The rule is Shoehorn's own (internal/addonslug there): 3 to 64 characters, a lowercase letter
+// first, then lowercase letters, digits and hyphens, a letter or a digit last. The CLI said 50
+// before 0.8.0, and Shoehorn's publish check 100, while its URLs took 64.
 func TestValidateSlug_Invalid(t *testing.T) {
 	invalid := []string{"", "a", "ab", "My-Addon", "-leading", "trailing-", "has spaces", "has_underscore",
-		strings.Repeat("a", 52)}
+		"1abc", "a.b", "a/b", "abc\n", "\u00e4bc", strings.Repeat("a", 65)}
 	for _, slug := range invalid {
-		if err := ValidateSlug(slug); err == nil {
+		err := ValidateSlug(slug)
+		if err == nil {
 			t.Errorf("ValidateSlug(%q) = nil, want error", slug)
+			continue
+		}
+		if want := "3 to 64 characters"; !strings.Contains(err.Error(), want) {
+			t.Errorf("ValidateSlug(%q) = %q, want it to state the rule (%q)", slug, err, want)
 		}
 	}
+}
+
+// A new addon's manifest names the Shoehorn it is written for, and uses only fields the
+// manifest's schema knows. The schema is the SDK's copy, read from the checkout next to this one.
+func TestScaffold_ManifestIsOneShoehornTakes(t *testing.T) {
+	for _, tier := range []Tier{TierScripted, TierDeclarative} {
+		dir := filepath.Join(t.TempDir(), "probe-addon")
+		if err := Scaffold(ScaffoldConfig{Name: "probe-addon", Tier: tier, Dir: dir}); err != nil {
+			t.Fatalf("Scaffold(%s) = %v", tier, err)
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var manifest map[string]any
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			t.Fatalf("manifest.json: %v", err)
+		}
+		if got := manifest["metadata"].(map[string]any)["minShoehornVersion"]; got != "0.8.0" {
+			t.Errorf("%s: metadata.minShoehornVersion = %v, want 0.8.0", tier, got)
+		}
+
+		schemaPath := filepath.Join("..", "..", "..", "shoehorn-sdk", "manifest.schema.json")
+		schemaRaw, err := os.ReadFile(schemaPath)
+		if os.IsNotExist(err) {
+			t.Logf("no shoehorn-sdk checkout next to this one (%s): the fields weren't checked", schemaPath)
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema map[string]any
+		if err := json.Unmarshal(schemaRaw, &schema); err != nil {
+			t.Fatalf("%s: %v", schemaPath, err)
+		}
+		if unknown := fieldsNotIn(manifest, schema, ""); len(unknown) > 0 {
+			t.Errorf("%s: the scaffolded manifest has fields the schema doesn't know: %v", tier, unknown)
+		}
+	}
+}
+
+// fieldsNotIn lists the places in value a JSON Schema has no property for.
+func fieldsNotIn(value any, schema map[string]any, path string) []string {
+	var unknown []string
+	switch v := value.(type) {
+	case []any:
+		items, _ := schema["items"].(map[string]any)
+		for _, entry := range v {
+			if items != nil {
+				unknown = append(unknown, fieldsNotIn(entry, items, path+"[]")...)
+			}
+		}
+	case map[string]any:
+		properties, _ := schema["properties"].(map[string]any)
+		for key, child := range v {
+			at := strings.TrimPrefix(path+"."+key, ".")
+			known, ok := properties[key].(map[string]any)
+			if !ok {
+				known, ok = schema["additionalProperties"].(map[string]any)
+			}
+			if !ok {
+				unknown = append(unknown, at)
+				continue
+			}
+			unknown = append(unknown, fieldsNotIn(child, known, at)...)
+		}
+	}
+	return unknown
 }
 
 func TestScaffold_Scripted_CreatesExpectedFiles(t *testing.T) {
@@ -196,26 +273,6 @@ func TestSlugToDisplayName(t *testing.T) {
 	}
 }
 
-func TestGenerateManifestJSON_ValidOutput(t *testing.T) {
-	data, err := GenerateManifestJSON(ScaffoldConfig{
-		Name: "test-addon",
-		Tier: TierScripted,
-	})
-	if err != nil {
-		t.Fatalf("GenerateManifestJSON() = %v", err)
-	}
-
-	var manifest map[string]any
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		t.Fatalf("output is not valid JSON: %v", err)
-	}
-
-	if manifest["kind"] != "addon" {
-		t.Errorf("expected kind=addon, got %v", manifest["kind"])
-	}
-}
-
-// Parametric test: all tiers produce valid scaffolds
 func TestScaffold_AllTiers_Parametric(t *testing.T) {
 	tiers := []Tier{TierDeclarative, TierScripted}
 	for _, tier := range tiers {

@@ -10,36 +10,46 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strconv"
 )
 
 // ─── Addon Types ──────────────────────────────────────────────────────────────
 
 // Addon represents an installed addon (from marketplace installations).
 type Addon struct {
-	ID          string `json:"id"`
-	Slug        string `json:"itemSlug"`
-	Kind        string `json:"itemKind"`
-	Version     string `json:"itemVersion"`
-	Enabled     bool   `json:"enabled"`
-	SyncStatus  string `json:"syncStatus,omitempty"`
-	LastSyncAt  string `json:"lastSyncAt,omitempty"`
-	LastError   string `json:"lastError,omitempty"`
-	InstalledBy string `json:"installedBy,omitempty"`
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
+	ID          string `json:"id" yaml:"id"`
+	Slug        string `json:"itemSlug" yaml:"itemSlug"`
+	Kind        string `json:"itemKind" yaml:"itemKind"`
+	Version     string `json:"itemVersion" yaml:"itemVersion"`
+	Enabled     bool   `json:"enabled" yaml:"enabled"`
+	SyncStatus  string `json:"syncStatus,omitempty" yaml:"syncStatus,omitempty"`
+	LastSyncAt  string `json:"lastSyncAt,omitempty" yaml:"lastSyncAt,omitempty"`
+	LastError   string `json:"lastError,omitempty" yaml:"lastError,omitempty"`
+	InstalledBy string `json:"installedBy,omitempty" yaml:"installedBy,omitempty"`
+	CreatedAt   string `json:"createdAt" yaml:"createdAt"`
+	UpdatedAt   string `json:"updatedAt" yaml:"updatedAt"`
 
 	// Addon runtime fields
-	AddonStatus string `json:"addonStatus,omitempty"`
-	VMMemory    int64  `json:"vmMemoryBytes,omitempty"`
+	AddonStatus string `json:"addonStatus,omitempty" yaml:"addonStatus,omitempty"`
+	VMMemory    int64  `json:"vmMemoryBytes,omitempty" yaml:"vmMemoryBytes,omitempty"`
 
 	// LoadError is why a new installation doesn't run (Shoehorn 0.8.0 and later).
-	LoadError string `json:"loadError,omitempty"`
+	LoadError string `json:"loadError,omitempty" yaml:"loadError,omitempty"`
+
+	// What an addon is called, when it syncs and how its last sync ended (Shoehorn 0.8.0 and
+	// later). LastSyncReason is threw, timed_out, crashed or reported; LastSyncErrorCode the kind
+	// of the error it threw.
+	Name              string `json:"name,omitempty" yaml:"name,omitempty"`
+	Schedule          string `json:"schedule,omitempty" yaml:"schedule,omitempty"`
+	LastSyncReason    string `json:"lastSyncReason,omitempty" yaml:"lastSyncReason,omitempty"`
+	LastSyncErrorCode string `json:"lastSyncErrorCode,omitempty" yaml:"lastSyncErrorCode,omitempty"`
+	LastSyncItems     *int64 `json:"lastSyncItems,omitempty" yaml:"lastSyncItems,omitempty"`
 }
 
 // AddonLoad says whether a saved change to an addon also runs. The change is saved either way.
 type AddonLoad struct {
-	Loaded    bool   `json:"loaded"`
-	LoadError string `json:"loadError,omitempty"`
+	Loaded    bool   `json:"loaded" yaml:"loaded"`
+	LoadError string `json:"loadError,omitempty" yaml:"loadError,omitempty"`
 }
 
 // AddonRun is one sync of an addon.
@@ -53,6 +63,10 @@ type AddonRun struct {
 	ItemsSynced *int64 `json:"itemsSynced,omitempty" yaml:"itemsSynced,omitempty"`
 	Message     string `json:"message,omitempty" yaml:"message,omitempty"`
 	Error       string `json:"error,omitempty" yaml:"error,omitempty"`
+	// Reason is how a failed run failed: threw, timed_out, crashed or reported. ErrorCode is the
+	// kind of the error it threw (UPSTREAM, PERMISSION_DENIED, ...). Shoehorn 0.8.0 and later.
+	Reason    string `json:"reason,omitempty" yaml:"reason,omitempty"`
+	ErrorCode string `json:"errorCode,omitempty" yaml:"errorCode,omitempty"`
 }
 
 // AddonSync is the answer to a requested sync: its run, or Running when it hasn't ended yet.
@@ -66,53 +80,73 @@ const AddonRunFailed = "failed"
 
 // AddonStatus represents the runtime status of an addon.
 type AddonStatus struct {
-	Slug       string `json:"slug"`
-	Status     string `json:"status"`
-	Enabled    bool   `json:"enabled"`
-	LastSyncAt string `json:"lastSyncAt,omitempty"`
-	LastError  string `json:"lastError,omitempty"`
-	ExecCount  int    `json:"execCount,omitempty"`
-	ErrorCount int    `json:"errorCount,omitempty"`
-	VMMemory   int64  `json:"vmMemoryBytes,omitempty"`
+	Slug       string `json:"slug" yaml:"slug"`
+	Status     string `json:"status" yaml:"status"`
+	Enabled    bool   `json:"enabled" yaml:"enabled"`
+	LastSyncAt string `json:"lastSyncAt,omitempty" yaml:"lastSyncAt,omitempty"`
+	LastError  string `json:"lastError,omitempty" yaml:"lastError,omitempty"`
+	ExecCount  int    `json:"execCount,omitempty" yaml:"execCount,omitempty"`
+	ErrorCount int    `json:"errorCount,omitempty" yaml:"errorCount,omitempty"`
+	VMMemory   int64  `json:"vmMemoryBytes,omitempty" yaml:"vmMemoryBytes,omitempty"`
 
 	// From Shoehorn 0.8.0.
-	SyncStatus        string `json:"syncStatus,omitempty"`
-	ConsecutiveErrors int    `json:"consecutiveErrors,omitempty"`
-	AutoDisabled      bool   `json:"autoDisabled,omitempty"`
+	SyncStatus        string `json:"syncStatus,omitempty" yaml:"syncStatus,omitempty"`
+	ConsecutiveErrors int    `json:"consecutiveErrors,omitempty" yaml:"consecutiveErrors,omitempty"`
+	AutoDisabled      bool   `json:"autoDisabled,omitempty" yaml:"autoDisabled,omitempty"`
 
 	// AddonsOff: the operator turned addons off for the whole install.
-	AddonsOff bool `json:"addonsOff,omitempty"`
+	AddonsOff bool `json:"addonsOff,omitempty" yaml:"addonsOff,omitempty"`
 	// Limits the loaded addon runs with.
-	Limits *AddonLimits `json:"limits,omitempty"`
+	Limits *AddonLimits `json:"limits,omitempty" yaml:"limits,omitempty"`
+
+	// AddonStatus is the stored status every API pod agrees on: running, error, stopped,
+	// switched_off or loading. Status above is what the pod that answered runs. From Shoehorn 0.8.0.
+	AddonStatus string `json:"addonStatus,omitempty" yaml:"addonStatus,omitempty"`
+	// From the addon's installation, added by the status command so a script reads one document.
+	Name              string `json:"name,omitempty" yaml:"name,omitempty"`
+	Version           string `json:"version,omitempty" yaml:"version,omitempty"`
+	Schedule          string `json:"schedule,omitempty" yaml:"schedule,omitempty"`
+	LastSyncReason    string `json:"lastSyncReason,omitempty" yaml:"lastSyncReason,omitempty"`
+	LastSyncErrorCode string `json:"lastSyncErrorCode,omitempty" yaml:"lastSyncErrorCode,omitempty"`
+	LastSyncItems     *int64 `json:"lastSyncItems,omitempty" yaml:"lastSyncItems,omitempty"`
 }
 
 // AddonLimits is the most a loaded addon may use.
 type AddonLimits struct {
-	MemoryMB      int `json:"memoryMb"`
-	RouteSeconds  int `json:"routeSeconds"`
-	HTTPPerMinute int `json:"httpPerMinute"`
+	MemoryMB      int `json:"memoryMb" yaml:"memoryMb"`
+	RouteSeconds  int `json:"routeSeconds" yaml:"routeSeconds"`
+	HTTPPerMinute int `json:"httpPerMinute" yaml:"httpPerMinute"`
 }
 
 // AddonLogEntry represents a single log entry from an addon.
 type AddonLogEntry struct {
-	Timestamp string `json:"timestamp"`
-	Level     string `json:"level"`
-	Message   string `json:"message"`
+	Timestamp string `json:"timestamp" yaml:"timestamp"`
+	Level     string `json:"level" yaml:"level"`
+	Message   string `json:"message" yaml:"message"`
+	// Fields is what the line keeps of the fields the addon passed. FieldsLeftOut is true when it
+	// passed fields that couldn't be written as JSON. Shoehorn 0.8.0 and later.
+	Fields        map[string]any `json:"fields,omitempty" yaml:"fields,omitempty"`
+	FieldsLeftOut bool           `json:"fieldsLeftOut,omitempty" yaml:"fieldsLeftOut,omitempty"`
+	// RunID is the sync run that wrote the line, as `addon runs` names it, and RequestID the
+	// request of a route or webhook call. A line from outside a run has neither. Shoehorn 0.8.0
+	// and later.
+	RunID     string `json:"runId,omitempty" yaml:"runId,omitempty"`
+	RequestID string `json:"requestId,omitempty" yaml:"requestId,omitempty"`
 }
 
 // MarketplaceItem represents an item in the marketplace catalog (for install).
 type MarketplaceItem struct {
-	Slug        string `json:"slug"`
-	Kind        string `json:"kind"`
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Description string `json:"description"`
-	AuthorName  string `json:"authorName"`
-	Tier        string `json:"tier"`
-	Category    string `json:"category"`
-	Status      string `json:"status"`
-	Verified    bool   `json:"verified"`
-	Featured    bool   `json:"featured"`
+	Slug        string `json:"slug" yaml:"slug"`
+	Kind        string `json:"kind" yaml:"kind"`
+	Name        string `json:"name" yaml:"name"`
+	Version     string `json:"version" yaml:"version"`
+	Description string `json:"description" yaml:"description"`
+	AuthorName  string `json:"authorName" yaml:"authorName"`
+	Tier        string `json:"tier" yaml:"tier"`
+	Category    string `json:"category" yaml:"category"`
+	Status      string `json:"status" yaml:"status"`
+	Verified    bool   `json:"verified" yaml:"verified"`
+	Featured    bool   `json:"featured" yaml:"featured"`
 }
 
 // ─── API Methods ──────────────────────────────────────────────────────────────
@@ -126,7 +160,8 @@ func (c *Client) ListInstalledAddons(ctx context.Context) ([]*Addon, error) {
 		return nil, fmt.Errorf("list installed addons: %w", err)
 	}
 
-	var addons []*Addon
+	// Never nil: a script reads [] for nothing installed, not null.
+	addons := make([]*Addon, 0, len(resp.Installations))
 	for i := range resp.Installations {
 		addons = append(addons, &resp.Installations[i])
 	}
@@ -140,6 +175,15 @@ func (c *Client) GetAddonStatus(ctx context.Context, slug string) (*AddonStatus,
 		return nil, fmt.Errorf("get addon status: %w", err)
 	}
 	return &status, nil
+}
+
+// GetInstalledAddon returns the caller's installation of one addon.
+func (c *Client) GetInstalledAddon(ctx context.Context, slug string) (*Addon, error) {
+	var inst Addon
+	if err := c.Get(ctx, fmt.Sprintf("/api/v1/marketplace/installed/%s", url.PathEscape(slug)), &inst); err != nil {
+		return nil, fmt.Errorf("get installed addon: %w", err)
+	}
+	return &inst, nil
 }
 
 // InstallAddon installs a marketplace item by slug.
@@ -201,8 +245,8 @@ func (c *Client) DisableAddon(ctx context.Context, slug string) error {
 
 // ReloadResult summarizes a bulk addon reload.
 type ReloadResult struct {
-	Reloaded []string          `json:"reloaded"`
-	Failed   map[string]string `json:"failed,omitempty"`
+	Reloaded []string          `json:"reloaded" yaml:"reloaded"`
+	Failed   map[string]string `json:"failed,omitempty" yaml:"failed,omitempty"`
 }
 
 // ReloadAddons re-pushes every enabled addon installation for the current
@@ -217,20 +261,34 @@ func (c *Client) ReloadAddons(ctx context.Context) (*ReloadResult, error) {
 	return &result, nil
 }
 
-// GetAddonLogs returns recent log entries for an addon.
+// ErrAddonNotLoaded is the answer for the logs of an addon Shoehorn doesn't run: it isn't
+// installed, is disabled, or didn't load. It has no log, which isn't the same as an empty one.
+var ErrAddonNotLoaded = errors.New("the addon isn't loaded")
+
+// GetAddonLogs returns the newest log entries of an addon, oldest first: limit of them, or the
+// 100 a pod keeps when limit is 0. Shoehorn before 0.8.0 ignores the limit it is sent, so the
+// newest are kept here too. From 0.8.0 Shoehorn says when the addon isn't loaded, and that comes
+// back as ErrAddonNotLoaded.
 func (c *Client) GetAddonLogs(ctx context.Context, slug string, limit int) ([]*AddonLogEntry, error) {
 	if limit <= 0 {
 		limit = 100
 	}
 	var resp struct {
 		Entries []AddonLogEntry `json:"entries"`
+		Loaded  *bool           `json:"loaded"`
 	}
 	path := fmt.Sprintf("/api/v1/addons/%s/logs?limit=%d", url.PathEscape(slug), limit)
 	if err := c.Get(ctx, path, &resp); err != nil {
 		return nil, fmt.Errorf("get addon logs: %w", err)
 	}
+	if resp.Loaded != nil && !*resp.Loaded {
+		return nil, ErrAddonNotLoaded
+	}
 
-	var entries []*AddonLogEntry
+	if len(resp.Entries) > limit {
+		resp.Entries = resp.Entries[len(resp.Entries)-limit:]
+	}
+	entries := make([]*AddonLogEntry, 0, len(resp.Entries))
 	for i := range resp.Entries {
 		entries = append(entries, &resp.Entries[i])
 	}
@@ -239,25 +297,40 @@ func (c *Client) GetAddonLogs(ctx context.Context, slug string, limit int) ([]*A
 
 // ListMarketplaceItems lists available marketplace items (for browsing before install).
 func (c *Client) ListMarketplaceItems(ctx context.Context, kind string) ([]*MarketplaceItem, error) {
-	path := "/api/v1/marketplace"
-	if kind != "" {
+	// The marketplace answers a page at a time. The pages are followed by what came back and not
+	// by the limit the answer reports: before 0.8.0 that was the limit the request sent.
+	items := make([]*MarketplaceItem, 0)
+	for range marketplaceMaxPages {
 		q := url.Values{}
-		q.Set("kind", kind)
-		path += "?" + q.Encode()
-	}
-	var resp struct {
-		Items []MarketplaceItem `json:"items"`
-	}
-	if err := c.Get(ctx, path, &resp); err != nil {
-		return nil, fmt.Errorf("list marketplace items: %w", err)
-	}
-
-	var items []*MarketplaceItem
-	for i := range resp.Items {
-		items = append(items, &resp.Items[i])
+		if kind != "" {
+			q.Set("kind", kind)
+		}
+		q.Set("limit", strconv.Itoa(marketplacePageSize))
+		q.Set("offset", strconv.Itoa(len(items)))
+		var resp struct {
+			Items      []MarketplaceItem `json:"items"`
+			Pagination struct {
+				Total int `json:"total"`
+			} `json:"pagination"`
+		}
+		if err := c.Get(ctx, "/api/v1/marketplace?"+q.Encode(), &resp); err != nil {
+			return nil, fmt.Errorf("list marketplace items: %w", err)
+		}
+		for i := range resp.Items {
+			items = append(items, &resp.Items[i])
+		}
+		if len(resp.Items) == 0 || len(items) >= resp.Pagination.Total {
+			break
+		}
 	}
 	return items, nil
 }
+
+// How the marketplace is read: the largest page the server gives, and at most this many of them.
+const (
+	marketplacePageSize = 100
+	marketplaceMaxPages = 50
+)
 
 // PublishAddonManifest publishes an addon manifest to the marketplace.
 func (c *Client) PublishAddonManifest(ctx context.Context, manifest map[string]any) (*PublishResult, error) {
@@ -333,24 +406,24 @@ func (c *Client) UploadAddonBundle(ctx context.Context, slug string, bundles map
 
 // PublishResult represents the response from publishing an addon manifest.
 type PublishResult struct {
-	Slug      string `json:"slug"`
-	Name      string `json:"name"`
-	Created   bool   `json:"created"`
-	Installed bool   `json:"installed"`
+	Slug      string `json:"slug" yaml:"slug"`
+	Name      string `json:"name" yaml:"name"`
+	Created   bool   `json:"created" yaml:"created"`
+	Installed bool   `json:"installed" yaml:"installed"`
 }
 
 // BundleUploadResult represents the response from uploading addon bundles.
 type BundleUploadResult struct {
-	Slug     string         `json:"slug"`
-	Uploaded map[string]int `json:"uploaded"`
+	Slug     string         `json:"slug" yaml:"slug"`
+	Uploaded map[string]int `json:"uploaded" yaml:"uploaded"`
 }
 
 // InstallationDetail represents an installed addon's installation record,
 // including its current config.
 type InstallationDetail struct {
-	ItemSlug string          `json:"itemSlug"`
-	Enabled  bool            `json:"enabled"`
-	Config   json.RawMessage `json:"config"`
+	ItemSlug string          `json:"itemSlug" yaml:"itemSlug"`
+	Enabled  bool            `json:"enabled" yaml:"enabled"`
+	Config   json.RawMessage `json:"config" yaml:"config"`
 }
 
 // GetAddonInstallation returns the full installation record for an addon,

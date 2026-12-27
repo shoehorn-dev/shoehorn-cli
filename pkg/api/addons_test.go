@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -226,6 +228,46 @@ func TestGetAddonLogs_DefaultLimit(t *testing.T) {
 	}
 }
 
+// Shoehorn before 0.8.0 ignores ?limit= and answers every line it keeps. The limit still holds:
+// the client keeps the newest ones itself. The lines come oldest first.
+func TestGetAddonLogs_KeepsTheNewestWhenTheServerIgnoresTheLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"entries": []map[string]any{
+				{"level": "info", "message": "line 1"},
+				{"level": "info", "message": "line 2"},
+				{"level": "info", "message": "line 3"},
+				{"level": "info", "message": "line 4"},
+			},
+		})
+	}))
+	defer server.Close()
+	client := NewClient(server.URL)
+
+	for _, tc := range []struct {
+		limit int
+		want  []string
+	}{
+		{1, []string{"line 4"}},
+		{2, []string{"line 3", "line 4"}},
+		{4, []string{"line 1", "line 2", "line 3", "line 4"}},
+		{50, []string{"line 1", "line 2", "line 3", "line 4"}},
+		{0, []string{"line 1", "line 2", "line 3", "line 4"}},
+	} {
+		entries, err := client.GetAddonLogs(context.Background(), "old-server", tc.limit)
+		if err != nil {
+			t.Fatalf("limit %d: unexpected error: %v", tc.limit, err)
+		}
+		got := make([]string, 0, len(entries))
+		for _, e := range entries {
+			got = append(got, e.Message)
+		}
+		if strings.Join(got, "|") != strings.Join(tc.want, "|") {
+			t.Errorf("limit %d: got %v, want %v", tc.limit, got, tc.want)
+		}
+	}
+}
+
 func TestListMarketplaceItems_WithKindFilter(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("kind") != "addon" {
@@ -299,5 +341,65 @@ func TestInstallAddon_APIError(t *testing.T) {
 	_, err := client.InstallAddon(context.Background(), "nonexistent")
 	if err == nil {
 		t.Fatal("expected error, got nil")
+	}
+}
+
+// -o yaml prints a field under the name -o json gives it. yaml.v3 lower-cases a field without a
+// tag, so `addon status -o yaml` said lastsyncerrorcode where JSON said lastSyncErrorCode
+// (API-14). Every field of every type an addon command prints has both names, and they agree.
+func TestAddonTypes_YAMLNamesAreTheJSONNames(t *testing.T) {
+	for _, v := range []any{
+		Addon{}, AddonLoad{}, AddonRun{}, AddonSync{}, AddonStatus{}, AddonLimits{}, AddonLogEntry{},
+		MarketplaceItem{}, ReloadResult{}, AddonPublishResult{}, AddonValidateResult{},
+	} {
+		typ := reflect.TypeOf(v)
+		for i := range typ.NumField() {
+			field := typ.Field(i)
+			if field.Anonymous {
+				if got := field.Tag.Get("yaml"); got != ",inline" {
+					t.Errorf("%s.%s: yaml %q, want an embedded type inlined as JSON does", typ.Name(), field.Name, got)
+				}
+				continue
+			}
+			if j, y := field.Tag.Get("json"), field.Tag.Get("yaml"); j == "" || j != y {
+				t.Errorf("%s.%s: json %q, yaml %q", typ.Name(), field.Name, j, y)
+			}
+		}
+	}
+}
+
+// What a script reads for "nothing": an empty list.
+func TestAddonLists_AreNeverNil(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	client := NewClient(server.URL)
+
+	if got, err := client.ListInstalledAddons(context.Background()); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("ListInstalledAddons = %v, %v", got, err)
+	}
+	if got, err := client.GetAddonLogs(context.Background(), "probe", 0); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("GetAddonLogs = %v, %v", got, err)
+	}
+	if got, err := client.ListMarketplaceItems(context.Background(), "addon"); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("ListMarketplaceItems = %v, %v", got, err)
+	}
+}
+
+// A server that keeps saying there is more gets a bounded number of questions.
+func TestListMarketplaceItems_StopsAtItsPageBudget(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[{"slug":"again"}],"pagination":{"total":1000000}}`))
+	}))
+	defer server.Close()
+
+	got, err := NewClient(server.URL).ListMarketplaceItems(context.Background(), "")
+	if err != nil || calls != marketplaceMaxPages || len(got) != marketplaceMaxPages {
+		t.Errorf("%d calls and %d items, %v: want %d of each", calls, len(got), err, marketplaceMaxPages)
 	}
 }

@@ -206,9 +206,12 @@ func TestAddonReload(t *testing.T) {
 	defer server.Close()
 	useTestProfile(t, server.URL)
 
+	// The reload is a 200 with one addon that didn't load: both are printed, and the command fails
+	// so that a script notices (API-2).
 	printed := captureStdout(t, func() {
-		if _, err := runRoot(t, "addon", "reload"); err != nil {
-			t.Fatalf("addon reload: %v", err)
+		_, err := runRoot(t, "addon", "reload")
+		if err == nil || !strings.Contains(err.Error(), "1 of 2 addons didn't load: other-addon") {
+			t.Fatalf("addon reload: %v, want it to fail and name the addon that didn't load", err)
 		}
 	})
 

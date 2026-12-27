@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/tui"
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/ui"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 // ─── addon config ───────────────────────────────────────────────────────────
@@ -144,13 +146,13 @@ func pushAddonConfig(cmd *cobra.Command, client *api.Client, slug string) error 
 	})
 	var apiErr *api.APIError
 	if errors.As(spinErr, &apiErr) && apiErr.Code == "SECRET_IN_CONFIG" {
-		return fmt.Errorf("%s Set each one with: shoehorn addon secret set %s <key> <value>", apiErr.Message, slug)
+		return fmt.Errorf("%s Set each one with: shoehorn addon secret set %s <key>", apiErr.Message, slug)
 	}
 	if spinErr != nil {
 		return fmt.Errorf("update addon config: %w", spinErr)
 	}
 	if reason := result.(*api.AddonLoad).LoadError; reason != "" {
-		return fmt.Errorf("the config of addon %q is saved, but the addon didn't load with it: %s", slug, strings.TrimSpace(reason))
+		return fmt.Errorf("the config of addon %q is saved, but the addon didn't load with it: %s", slug, strings.TrimSpace(addonLine(reason)))
 	}
 
 	fmt.Printf("Addon %q config updated.\n", slug)
@@ -166,14 +168,92 @@ var addonSecretCmd = &cobra.Command{
 }
 
 var addonSecretSetCmd = &cobra.Command{
-	Use:   "set <slug> <key> <value>",
+	Use:   "set <slug> <key> [value]",
 	Short: "Set or update one secret value",
-	Args:  cobra.ExactArgs(3),
-	RunE:  runAddonSecretSet,
+	Long: `Set or update one secret value.
+
+Leave the value out, or give "-", and it is read from standard input: typed
+unseen at a terminal, or piped in. A value given as an argument stays in your
+shell history, and other users of the machine can see it while the command runs.
+
+Examples:
+  # Type it at the prompt
+  shoehorn addon secret set jira-sync jira_api_token
+
+  # Pipe it in, as in CI
+  printf '%s' "$JIRA_API_TOKEN" | shoehorn addon secret set jira-sync jira_api_token
+
+  # Read it from a file
+  shoehorn addon secret set jira-sync jira_api_token < token.txt`,
+	Args: cobra.RangeArgs(2, 3),
+	RunE: runAddonSecretSet,
+}
+
+// maxSecretInput is the largest secret value read from standard input.
+const maxSecretInput = 64 << 10
+
+// secretStdin is where addon secret set reads a value that isn't on the command line, and
+// whether that is a terminal. Tests replace it.
+var secretStdin = func() (io.Reader, bool) {
+	return os.Stdin, term.IsTerminal(int(os.Stdin.Fd()))
+}
+
+// secretPrompt asks for a value at the terminal and reads it without showing it. Tests replace it.
+var secretPrompt = func(key string) (string, error) {
+	fmt.Fprintf(os.Stderr, "Value for %s: ", key)
+	typed, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return "", fmt.Errorf("read the value: %w", err)
+	}
+	return string(typed), nil
+}
+
+// secretValue is the value to store: the third argument, or what standard input holds when
+// there is none or it is "-".
+func secretValue(args []string, key string) (string, error) {
+	if len(args) == 3 && args[2] != "-" {
+		return args[2], nil
+	}
+	in, terminal := secretStdin()
+	var value string
+	var err error
+	switch {
+	case !terminal:
+		value, err = secretFromPipe(in)
+	case NoInteractive():
+		return "", errors.New("no value to store: pipe it in, or leave out --no-interactive to type it")
+	default:
+		value, err = secretPrompt(key)
+	}
+	if err != nil {
+		return "", err
+	}
+	if value == "" {
+		return "", errors.New("the value is empty, so nothing was stored")
+	}
+	return value, nil
+}
+
+// secretFromPipe reads a piped value and drops the line ending that echo or an editor adds.
+// A value over the limit is an error: storing the first part of a key would look like success.
+func secretFromPipe(in io.Reader) (string, error) {
+	data, err := io.ReadAll(io.LimitReader(in, maxSecretInput+1))
+	if err != nil {
+		return "", fmt.Errorf("read the value from standard input: %w", err)
+	}
+	if len(data) > maxSecretInput {
+		return "", fmt.Errorf("the value on standard input is larger than %d KB, so nothing was stored", maxSecretInput>>10)
+	}
+	return strings.TrimRight(string(data), "\r\n"), nil
 }
 
 func runAddonSecretSet(cmd *cobra.Command, args []string) error {
-	slug, key, value := args[0], args[1], args[2]
+	slug, key := args[0], args[1]
+	value, err := secretValue(args, key)
+	if err != nil {
+		return err
+	}
 	client, err := api.NewClientFromConfig(api.WithLogger(Logger))
 	if err != nil {
 		return err

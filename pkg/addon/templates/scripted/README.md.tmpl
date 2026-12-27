@@ -1,0 +1,30 @@
+# {{.DisplayName}}
+
+A Shoehorn addon.
+
+## Start
+
+```bash
+npm install
+npm test                 # the tests in src/index.test.ts
+shoehorn addon dev       # rebuilds dist/addon.js on every change, until Ctrl+C
+shoehorn addon validate  # what publishing would answer, without publishing
+shoehorn addon publish   # sends the manifest and the bundle to your Shoehorn
+```
+
+`shoehorn addon build` builds once. `npm run typecheck` checks the types.
+
+## What is here
+
+- `manifest.json`: what the addon is, what it may do and when it syncs. Your editor checks it against the SDK's schema.
+- `src/index.ts`: the code. Shoehorn calls `handleRoute` for requests to `/api/v1/addons/{{.Name}}/...`, and `sync` on the schedule in the manifest.
+- `src/index.test.ts`: tests that run the code on the SDK's stand-in for `ctx`.
+- `esbuild.config.mjs`: how the bundle is built.
+- `AGENTS.md`: the same ground for a coding assistant. `CLAUDE.md` points Claude Code at it.
+- `dist/addon.js`: the bundle. Built, not edited.
+
+## Where to read more
+
+- https://docs.shoehorn.dev/features/marketplace: publishing, settings, secrets and permissions.
+- https://docs.shoehorn.dev/catalog/addon-manifests: every field of the manifest.
+- https://docs.shoehorn.dev/features/addon-limits: every limit, and what happens at each.

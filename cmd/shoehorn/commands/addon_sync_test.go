@@ -5,8 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/shoehorn-dev/shoehorn-cli/pkg/api"
 )
 
 // addonServer answers one route with one body and counts the calls. An empty body is what
@@ -85,7 +88,12 @@ func TestAddonSync(t *testing.T) {
 			[]string{"synced in 1.2s", "Items: 0", "done"}, ""},
 		{"ok without a count", 200, `{"id":"r1","outcome":"ok","durationMs":40}`, []string{"synced in 40ms"}, ""},
 		{"failed", 200, `{"id":"r1","outcome":"failed","durationMs":40,"error":"HTTP 401"}`, nil, `sync of "jira-sync" failed: HTTP 401`},
-		{"still running", 202, `{"running":true}`, []string{"still running", "shoehorn addon runs jira-sync"}, ""},
+		{"failed, and the server says how", 200, `{"id":"r1","outcome":"failed","durationMs":40,"error":"Error: no answer","reason":"threw","errorCode":"UPSTREAM"}`,
+			nil, `sync of "jira-sync" failed (threw, UPSTREAM): Error: no answer`},
+		{"failed by running out of time", 200, `{"id":"r1","outcome":"failed","durationMs":30000,"error":"execution timeout of 30s","reason":"timed_out"}`,
+			nil, `sync of "jira-sync" failed (timed_out): execution timeout of 30s`},
+		// A 202 that doesn't name its run can't be waited for, and isn't a sync that went well.
+		{"still running, and the run isn't named", 202, `{"running":true}`, nil, `the sync of "jira-sync" has no outcome yet: it is still going, or a reload, a disable or a restart stopped it. See its runs with: shoehorn addon runs jira-sync`},
 		{"refused", 409, `{"error":{"code":"ADDON_SWITCHED_OFF","message":"This addon is switched off."}}`, nil, "This addon is switched off."},
 		{"older server", 404, `404 page not found`, nil, "needs Shoehorn 0.8.0"},
 		{"not installed", 404, `{"error":{"code":"NOT_FOUND","message":"Addon is not installed"}}`, nil, "Addon is not installed"},
@@ -132,6 +140,70 @@ func TestAddonRuns_Table(t *testing.T) {
 	}
 }
 
+// A run says how it failed in fixed words, next to what the addon said (Shoehorn 0.8.0). A run
+// from a server that doesn't say, and a run that was ok, show a dash.
+func TestAddonRuns_TableSaysHowARunFailed(t *testing.T) {
+	addonServer(t, http.MethodGet, "/api/v1/marketplace/jira-sync/runs?limit=20", 200, `{"runs":[
+	{"id":"r4","startedBy":"schedule","startedAt":"2026-12-26T10:15:00Z","durationMs":812,"outcome":"failed","error":"Error: no answer","reason":"threw","errorCode":"UPSTREAM"},
+	{"id":"r3","startedBy":"schedule","startedAt":"2026-12-26T10:10:00Z","durationMs":40,"outcome":"failed","error":"Jira said 401","reason":"reported"},
+	{"id":"r2","startedBy":"schedule","startedAt":"2026-12-26T10:05:00Z","durationMs":40,"outcome":"failed","error":"from an older server"},
+	{"id":"r1","startedBy":"schedule","startedAt":"2026-12-26T10:00:00Z","durationMs":1234,"outcome":"ok","itemsSynced":7}]}`)
+	out, err := runAddonCommand(t, "runs", "jira-sync", "--no-interactive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(out, "\n")
+	row := func(started string) string {
+		for _, line := range lines {
+			if strings.Contains(line, started) {
+				return line
+			}
+		}
+		t.Fatalf("no row for %s in %q", started, out)
+		return ""
+	}
+	if !strings.Contains(strings.ToLower(out), "reason") {
+		t.Errorf("no Reason column: %q", out)
+	}
+	for started, want := range map[string]string{
+		"10:15:00Z": "threw, UPSTREAM",
+		"10:10:00Z": "reported",
+	} {
+		if !strings.Contains(row(started), want) {
+			t.Errorf("row %s = %q, want %q in it", started, row(started), want)
+		}
+	}
+	// Without a reason the cell holds a dash, between the outcome and the duration.
+	for started, cells := range map[string]*regexp.Regexp{
+		"10:05:00Z": regexp.MustCompile(`failed\s+-\s+40ms`),
+		"10:00:00Z": regexp.MustCompile(`ok\s+-\s+1\.2s`),
+	} {
+		if !cells.MatchString(row(started)) {
+			t.Errorf("row %s = %q, want it to match %s", started, row(started), cells)
+		}
+	}
+	for _, started := range []string{"10:05:00Z", "10:00:00Z"} {
+		for _, word := range []string{"threw", "reported", "timed_out", "crashed", "UPSTREAM"} {
+			if strings.Contains(row(started), word) {
+				t.Errorf("row %s = %q: it has no reason, but says %q", started, row(started), word)
+			}
+		}
+	}
+}
+
+func TestRunReason(t *testing.T) {
+	for want, run := range map[string]api.AddonRun{
+		"threw, UPSTREAM": {Reason: "threw", ErrorCode: "UPSTREAM"},
+		"timed_out":       {Reason: "timed_out"},
+		"UPSTREAM":        {ErrorCode: "UPSTREAM"},
+		"":                {},
+	} {
+		if got := runReason(run); got != want {
+			t.Errorf("runReason(%+v) = %q, want %q", run, got, want)
+		}
+	}
+}
+
 func TestAddonRuns_JSONAndLimit(t *testing.T) {
 	addonServer(t, http.MethodGet, "/api/v1/marketplace/jira-sync/runs?limit=2", 200, twoRuns)
 	t.Cleanup(func() { addonRunsLimit = defaultAddonRuns; _ = rootCmd.PersistentFlags().Set("output", "table") })
@@ -145,6 +217,21 @@ func TestAddonRuns_JSONAndLimit(t *testing.T) {
 	}
 }
 
+// --output json passes on the reason and the code as the server sent them.
+func TestAddonRuns_JSONCarriesTheReasonAndTheCode(t *testing.T) {
+	addonServer(t, http.MethodGet, "/api/v1/marketplace/jira-sync/runs?limit=20", 200,
+		`{"runs":[{"id":"r4","startedBy":"schedule","startedAt":"2026-12-26T10:15:00Z","durationMs":812,"outcome":"failed","error":"Error: no answer","reason":"threw","errorCode":"UPSTREAM"}]}`)
+	t.Cleanup(func() { _ = rootCmd.PersistentFlags().Set("output", "table") })
+	out, err := runAddonCommand(t, "runs", "jira-sync", "--output", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var runs []map[string]any
+	if err := json.Unmarshal([]byte(out), &runs); err != nil || len(runs) != 1 || runs[0]["reason"] != "threw" || runs[0]["errorCode"] != "UPSTREAM" {
+		t.Errorf("runs = %v, %v", runs, err)
+	}
+}
+
 func TestAddonRuns_None(t *testing.T) {
 	addonServer(t, http.MethodGet, "/api/v1/marketplace/jira-sync/runs?limit=20", 200, `{"runs":[]}`)
 	out, err := runAddonCommand(t, "runs", "jira-sync", "--no-interactive")
@@ -154,8 +241,10 @@ func TestAddonRuns_None(t *testing.T) {
 }
 
 func TestAddonStatus_SaysItIsSwitchedOff(t *testing.T) {
-	addonServer(t, http.MethodGet, "/api/v1/addons/jira-sync/status", 200,
-		`{"slug":"jira-sync","status":"ready","enabled":true,"autoDisabled":true,"consecutiveErrors":5,"lastError":"boom"}`)
+	addonRoutes(t, map[string]route{
+		statusPath:    {200, `{"slug":"jira-sync","status":"ready","enabled":true,"autoDisabled":true,"consecutiveErrors":5,"lastError":"boom"}`},
+		installedPath: {200, `{"itemSlug":"jira-sync","itemKind":"addon","itemVersion":"1.0.0","enabled":true}`},
+	})
 	out, err := runAddonCommand(t, "status", "jira-sync", "--no-interactive")
 	if err != nil {
 		t.Fatal(err)
@@ -168,15 +257,20 @@ func TestAddonStatus_SaysItIsSwitchedOff(t *testing.T) {
 }
 
 func TestAddonStatus_LimitsAndAddonsOff(t *testing.T) {
-	addonServer(t, http.MethodGet, "/api/v1/addons/jira-sync/status", 200,
-		`{"slug":"jira-sync","status":"running","enabled":true,"limits":{"memoryMb":128,"routeSeconds":5,"httpPerMinute":200}}`)
+	installed := route{200, `{"itemSlug":"jira-sync","itemKind":"addon","itemVersion":"1.0.0","enabled":true}`}
+	addonRoutes(t, map[string]route{
+		statusPath:    {200, `{"slug":"jira-sync","status":"running","enabled":true,"limits":{"memoryMb":128,"routeSeconds":5,"httpPerMinute":200}}`},
+		installedPath: installed,
+	})
 	out, err := runAddonCommand(t, "status", "jira-sync", "--no-interactive")
 	if err != nil || !strings.Contains(out, "128 MB, 5 s a call, 200 HTTP requests a minute") || strings.Contains(out, "turned off") {
 		t.Errorf("printed %q, %v", out, err)
 	}
 
-	addonServer(t, http.MethodGet, "/api/v1/addons/jira-sync/status", 200,
-		`{"slug":"jira-sync","status":"stopped","enabled":true,"addonsOff":true}`)
+	addonRoutes(t, map[string]route{
+		statusPath:    {200, `{"slug":"jira-sync","status":"stopped","enabled":true,"addonsOff":true}`},
+		installedPath: installed,
+	})
 	out, err = runAddonCommand(t, "status", "jira-sync", "--no-interactive")
 	if err != nil || !strings.Contains(out, "Addons are turned off on this Shoehorn") || strings.Contains(out, "Limits") {
 		t.Errorf("printed %q, %v", out, err)

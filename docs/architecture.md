@@ -14,6 +14,7 @@ cli/
 │       ├── convert.go             # convert between formats
 │       ├── addon.go               # addon management
 │       ├── addon_publish.go       # addon publish
+│       ├── addon_validate.go      # addon validate
 │       ├── addon_init.go          # addon scaffolding
 │       ├── addon_build.go         # addon build
 │       ├── addon_dev.go           # addon dev mode
