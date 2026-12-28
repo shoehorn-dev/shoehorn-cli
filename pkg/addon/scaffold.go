@@ -36,10 +36,11 @@ var slugRegexp = regexp.MustCompile(`^[a-z][a-z0-9-]{1,62}[a-z0-9]$`)
 const minShoehornVersion = "0.8.0"
 
 // The SDK a new addon depends on. Its versions follow Shoehorn's: 0.8.x is for Shoehorn 0.8, and a
-// caret range on a 0.x version stays inside that minor.
+// caret range on a 0.x version stays inside that minor. It is on JSR, and the range is npm's way to
+// install a JSR package under its own name: imports and paths say SDKPackage.
 const (
 	SDKPackage = "@shoehorn-dev/addon-sdk"
-	sdkRange   = "^0.8.0"
+	sdkRange   = "npm:@jsr/shoehorn-dev__addon-sdk@^0.8.0"
 )
 
 // ScaffoldConfig holds the configuration for scaffolding a new addon.
@@ -47,7 +48,7 @@ type ScaffoldConfig struct {
 	Name string // Addon slug (kebab-case)
 	Tier Tier   // declarative or scripted
 	Dir  string // Output directory (defaults to Name)
-	// SDK is a folder or a tarball to install the SDK from, in place of the release on npm: for
+	// SDK is a folder or a tarball to install the SDK from, in place of the release on JSR: for
 	// people working on the SDK, and for everyone until it is published.
 	SDK string
 }
@@ -116,6 +117,7 @@ var scaffoldSources = map[Tier]map[string]string{
 		"AGENTS.md":          "scripted/AGENTS.md.tmpl",
 		"README.md":          "scripted/README.md.tmpl",
 		".gitignore":         "scripted/gitignore",
+		".npmrc":             "scripted/npmrc",
 	},
 	// A declarative addon is its manifest: there is nothing to install or build.
 	TierDeclarative: {

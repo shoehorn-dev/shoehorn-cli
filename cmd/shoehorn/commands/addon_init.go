@@ -18,7 +18,7 @@ var addonInitCmd = &cobra.Command{
 	Long: `Create a new addon project: its manifest, its code with one route and a sync, a test,
 the build setup, and guidance for coding assistants (AGENTS.md).
 
-The project installs the Shoehorn SDK from npm. --sdk installs it from a folder or a
+The project installs the Shoehorn SDK from JSR (jsr.io). --sdk installs it from a folder or a
 tarball instead, for when you work on the SDK itself.
 
 Examples:
@@ -76,6 +76,6 @@ func init() {
 	addonInitCmd.Flags().StringVar(&addonInitTier, "tier", "scripted",
 		"addon tier: declarative or scripted")
 	addonInitCmd.Flags().StringVar(&addonInitSDK, "sdk", "",
-		"install the SDK from this folder or tarball instead of npm")
+		"install the SDK from this folder or tarball instead of JSR")
 	addonCmd.AddCommand(addonInitCmd)
 }

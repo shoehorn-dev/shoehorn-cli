@@ -73,8 +73,8 @@ func readPackage(t *testing.T, files map[string]string) packageJSON {
 func TestScaffold_Scripted_DependsOnTheSDK(t *testing.T) {
 	pkg := readPackage(t, scaffolded(t, ScaffoldConfig{Name: "my-addon", Tier: TierScripted}))
 
-	if got := pkg.DevDependencies["@shoehorn-dev/addon-sdk"]; got != "^0.8.0" {
-		t.Errorf("the SDK dependency is %q, want ^0.8.0: the SDK for Shoehorn 0.8", got)
+	if got := pkg.DevDependencies["@shoehorn-dev/addon-sdk"]; got != "npm:@jsr/shoehorn-dev__addon-sdk@^0.8.0" {
+		t.Errorf("the SDK dependency is %q, want the SDK for Shoehorn 0.8 from JSR, under its own name", got)
 	}
 	for _, tool := range []string{"esbuild", "typescript", "vitest"} {
 		if pkg.DevDependencies[tool] == "" {
@@ -93,7 +93,7 @@ func TestScaffold_Scripted_DependsOnTheSDK(t *testing.T) {
 	}
 }
 
-// Until the SDK is on npm, and for people working on the SDK itself, the dependency can be a
+// Until the SDK is on JSR, and for people working on the SDK itself, the dependency can be a
 // folder or a tarball.
 func TestScaffold_Scripted_SDKFromAPath(t *testing.T) {
 	sdk := filepath.Join(t.TempDir(), "shoehorn sdk")
@@ -109,6 +109,17 @@ func TestScaffold_Scripted_SDKFromAPath(t *testing.T) {
 	}
 	if strings.Contains(got, `\`) {
 		t.Errorf("the SDK dependency %q has a backslash: npm reads it as an escape", got)
+	}
+}
+
+// npm, and older pnpm and Yarn, find JSR's packages only when the project says where they are.
+func TestScaffold_Scripted_NamesJSRsRegistry(t *testing.T) {
+	got := mustHave(t, scaffolded(t, ScaffoldConfig{Name: "my-addon", Tier: TierScripted}), ".npmrc")
+	if strings.TrimSpace(got) != "@jsr:registry=https://npm.jsr.io" {
+		t.Errorf(".npmrc is %q, want only JSR's registry", got)
+	}
+	if _, ok := scaffolded(t, ScaffoldConfig{Name: "my-addon", Tier: TierDeclarative})[".npmrc"]; ok {
+		t.Error("a declarative addon installs nothing and has an .npmrc")
 	}
 }
 
@@ -191,6 +202,7 @@ func TestScaffold_Scripted_DevScriptWatches(t *testing.T) {
 // an error before it is a failed run.
 func TestScaffold_Scripted_TypeCheckKnowsTheSandbox(t *testing.T) {
 	var tsconfig struct {
+		Files           []string `json:"files"`
 		CompilerOptions struct {
 			Lib               []string `json:"lib"`
 			Types             []string `json:"types"`
@@ -206,6 +218,10 @@ func TestScaffold_Scripted_TypeCheckKnowsTheSandbox(t *testing.T) {
 	opts := tsconfig.CompilerOptions
 	if len(opts.Lib) != 1 || opts.Lib[0] != "ES2020" {
 		t.Errorf("lib is %v, want only ES2020: the DOM isn't in the sandbox", opts.Lib)
+	}
+	// ctx is a global, and the package can't declare one from a module on JSR.
+	if want := "node_modules/@shoehorn-dev/addon-sdk/globals.d.ts"; len(tsconfig.Files) != 1 || tsconfig.Files[0] != want {
+		t.Errorf("files is %v, want %s: nothing else declares ctx", tsconfig.Files, want)
 	}
 	if opts.Types == nil || len(opts.Types) != 0 {
 		t.Errorf("types is %v, want an empty list: Node's globals aren't in the sandbox", opts.Types)
@@ -269,8 +285,8 @@ func TestScaffold_ShipsGuidanceForAssistants(t *testing.T) {
 	for _, want := range []string{
 		"npm run typecheck", "npm test", "npm run build", "shoehorn addon dev", "shoehorn addon validate",
 		"node_modules/@shoehorn-dev/addon-sdk/ADDON_GUIDE.md",
-		"node_modules/@shoehorn-dev/addon-sdk/dist/backend/types.d.ts",
-		"node_modules/@shoehorn-dev/addon-sdk/dist/backend/limits.d.ts",
+		"node_modules/@shoehorn-dev/addon-sdk/src/backend/types.ts",
+		"node_modules/@shoehorn-dev/addon-sdk/src/backend/limits.ts",
 		"node_modules/@shoehorn-dev/addon-sdk/manifest.schema.json",
 		"`my-addon:`",
 		"ctx.secrets.get",

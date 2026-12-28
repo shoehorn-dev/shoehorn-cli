@@ -11,5 +11,6 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
+  "files": ["node_modules/@shoehorn-dev/addon-sdk/globals.d.ts"],
   "include": ["src"]
 }
