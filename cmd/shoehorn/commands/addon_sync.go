@@ -50,10 +50,10 @@ func runAddonSync(cmd *cobra.Command, args []string) error {
 	}
 	sync := result.(*api.AddonSync)
 	if sync.Running {
-		// Its outcome isn't known, and a pipeline can't go on as if it were good. A sync that a
-		// reload, a disable or a restart stopped is never listed, so this is that case too.
+		// Its outcome isn't known, and a pipeline can't go on as if it were good. A sync that was
+		// running when Shoehorn crashed is never listed, so this is that case too.
 		cmd.SilenceUsage = true
-		return fmt.Errorf("the sync of %q has no outcome yet%s: it is still going, or a reload, a disable or a restart stopped it. See its runs with: shoehorn addon runs %s",
+		return fmt.Errorf("the sync of %q has no outcome yet%s: it is still going, or Shoehorn went down while it ran. See its runs with: shoehorn addon runs %s",
 			slug, runName(sync.ID), slug)
 	}
 

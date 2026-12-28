@@ -241,7 +241,7 @@ func TestAddonSync_FailsWhenTheRunNeverShowsUp(t *testing.T) {
 
 	// It may also have been stopped: a reload, a disable or a restart ends a sync without a record,
 	// and "hasn't ended yet" was untrue for those (EH-13).
-	for _, want := range []string{`the sync of "jira-sync" has no outcome yet (run run-9)`, "still going", "stopped it", "shoehorn addon runs jira-sync"} {
+	for _, want := range []string{`the sync of "jira-sync" has no outcome yet (run run-9)`, "still going", "went down while it ran", "shoehorn addon runs jira-sync"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("error = %v (printed %q), want %q in it", err, out, want)
 		}

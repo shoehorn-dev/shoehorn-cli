@@ -902,6 +902,24 @@ func TestNewClientFromConfig_Success(t *testing.T) {
 	}
 }
 
+// The environment goes before the profile, and the config file isn't read.
+func TestNewClientFromConfig_FromTheEnvironment(t *testing.T) {
+	orig := loadConfig
+	loadConfig = func() (*config.Config, error) { return nil, errors.New("the config file was read") }
+	defer func() { loadConfig = orig }()
+	t.Setenv(config.EnvServer, "https://idp.example.com")
+	t.Setenv(config.EnvToken, "shp_from_env")
+	t.Setenv(config.EnvTokenFile, "")
+
+	c, err := NewClientFromConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.GetToken() != "shp_from_env" || c.baseURL != "https://idp.example.com" {
+		t.Errorf("client for %q with token %q", c.baseURL, c.GetToken())
+	}
+}
+
 func TestNewClientFromConfig_WithLogger(t *testing.T) {
 	orig := loadConfig
 	loadConfig = func() (*config.Config, error) {

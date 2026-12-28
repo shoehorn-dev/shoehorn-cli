@@ -93,7 +93,7 @@ func TestAddonSync(t *testing.T) {
 		{"failed by running out of time", 200, `{"id":"r1","outcome":"failed","durationMs":30000,"error":"execution timeout of 30s","reason":"timed_out"}`,
 			nil, `sync of "jira-sync" failed (timed_out): execution timeout of 30s`},
 		// A 202 that doesn't name its run can't be waited for, and isn't a sync that went well.
-		{"still running, and the run isn't named", 202, `{"running":true}`, nil, `the sync of "jira-sync" has no outcome yet: it is still going, or a reload, a disable or a restart stopped it. See its runs with: shoehorn addon runs jira-sync`},
+		{"still running, and the run isn't named", 202, `{"running":true}`, nil, `the sync of "jira-sync" has no outcome yet: it is still going, or Shoehorn went down while it ran. See its runs with: shoehorn addon runs jira-sync`},
 		{"refused", 409, `{"error":{"code":"ADDON_SWITCHED_OFF","message":"This addon is switched off."}}`, nil, "This addon is switched off."},
 		{"older server", 404, `404 page not found`, nil, "needs Shoehorn 0.8.0"},
 		{"not installed", 404, `{"error":{"code":"NOT_FOUND","message":"Addon is not installed"}}`, nil, "Addon is not installed"},

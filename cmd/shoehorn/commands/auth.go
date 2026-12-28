@@ -3,7 +3,6 @@ package commands
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -33,7 +32,10 @@ var loginCmd = &cobra.Command{
 	Long: `Authenticate with the Shoehorn platform using a Personal Access Token.
 
 Create a PAT in the Shoehorn UI under Profile > API Tokens, then run:
-  shoehorn auth login --server http://localhost:8080 --token shp_your_token`,
+  shoehorn auth login --server http://localhost:8080 --token shp_your_token
+
+In CI you don't need to log in. With SHOEHORN_SERVER and SHOEHORN_TOKEN (or SHOEHORN_TOKEN_FILE)
+both set, every command uses them instead of a profile. --profile and --config go before them.`,
 	RunE: runLogin,
 }
 
@@ -75,76 +77,24 @@ func runLogin(cmd *cobra.Command, args []string) error {
 	if source == "flag" {
 		fmt.Fprintln(os.Stderr, "Warning: passing tokens via --token is visible in process lists. Prefer SHOEHORN_TOKEN_FILE or SHOEHORN_TOKEN env var instead.")
 	}
-	serverURL = NormalizeServerURL(serverURL)
-	if err := validateServerSecurity(serverURL); err != nil {
+	if env := os.Getenv(config.EnvServer); env != "" && !cmd.Flags().Changed("server") {
+		serverURL = env
+	}
+	serverURL = config.NormalizeServerURL(serverURL)
+	if err := config.CheckServerURL(serverURL); err != nil {
 		return err
 	}
 	return runLoginWithPAT(cmd.Context(), serverURL, token)
 }
 
-// maxTokenFileSize is the maximum allowed token file size (64 KiB).
-const maxTokenFileSize = 1 << 16
-
-// resolveToken determines the token to use. Priority order:
-//  1. --token flag (explicit CLI argument)
-//  2. SHOEHORN_TOKEN_FILE env var (read token from file — recommended for CI/CD)
-//  3. SHOEHORN_TOKEN env var (token in environment)
-//
-// Returns the token, its source ("flag", "file", "env", or "none"), and an
-// error when the user explicitly configured a source that cannot be read.
+// resolveToken determines the token to log in with: the --token flag, else the environment
+// (config.TokenFromEnv). It returns the token, its source ("flag", "file", "env" or "none"), and
+// an error when a source that was set can't be read.
 func resolveToken(flagValue string) (token, source string, err error) {
 	if flagValue != "" {
 		return flagValue, "flag", nil
 	}
-	if tokenFile := os.Getenv("SHOEHORN_TOKEN_FILE"); tokenFile != "" {
-		info, statErr := os.Stat(tokenFile)
-		if statErr != nil {
-			return "", "file", fmt.Errorf("SHOEHORN_TOKEN_FILE: %w", statErr)
-		}
-		if info.IsDir() {
-			return "", "file", fmt.Errorf("SHOEHORN_TOKEN_FILE %q is a directory, not a file", tokenFile)
-		}
-		if info.Size() > maxTokenFileSize {
-			return "", "file", fmt.Errorf("SHOEHORN_TOKEN_FILE %q is %d bytes (max %d)", tokenFile, info.Size(), maxTokenFileSize)
-		}
-		data, readErr := os.ReadFile(tokenFile)
-		if readErr != nil {
-			return "", "file", fmt.Errorf("SHOEHORN_TOKEN_FILE: %w", readErr)
-		}
-		t := strings.TrimSpace(string(data))
-		if t == "" {
-			return "", "file", fmt.Errorf("SHOEHORN_TOKEN_FILE %q is empty", tokenFile)
-		}
-		return t, "file", nil
-	}
-	if envToken := os.Getenv("SHOEHORN_TOKEN"); envToken != "" {
-		return envToken, "env", nil
-	}
-	return "", "none", nil
-}
-
-// validateServerSecurity checks that non-localhost servers use HTTPS.
-// HTTP is only allowed for localhost/127.0.0.1/[::1] (development).
-func validateServerSecurity(serverURL string) error {
-	if serverURL == "" {
-		return nil
-	}
-	u, err := url.Parse(serverURL)
-	if err != nil {
-		return fmt.Errorf("invalid server URL: %w", err)
-	}
-	if u.Scheme == "https" {
-		return nil
-	}
-	if u.Scheme != "http" {
-		return fmt.Errorf("unsupported URL scheme %q: use https:// for remote servers or http://localhost for local development", u.Scheme)
-	}
-	host := u.Hostname()
-	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-		return nil // HTTP is fine for local development
-	}
-	return fmt.Errorf("refusing plaintext HTTP connection to %q — your token would be sent unencrypted.\nUse HTTPS: %s",
-		host, strings.Replace(serverURL, "http://", "https://", 1))
+	return config.TokenFromEnv()
 }
 
 // runLoginWithPAT authenticates using a Personal Access Token
@@ -211,6 +161,17 @@ func runLoginWithPAT(ctx context.Context, server, token string) error {
 }
 
 func runStatus(cmd *cobra.Command, args []string) error {
+	fromEnv, ok, err := config.CredentialsFromEnv()
+	if err != nil {
+		return err
+	}
+	if ok {
+		fmt.Printf("Profile: none, %s and %s are set\n", config.EnvServer, fromEnv.TokenVariable)
+		fmt.Printf("Server:  %s\n", fromEnv.Server)
+		printServerStatus(cmd.Context(), fromEnv.Server, fromEnv.Token)
+		return nil
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
@@ -263,20 +224,25 @@ func runStatus(cmd *cobra.Command, args []string) error {
 
 	// Verify with server
 	if currentProfile.Auth.AccessToken != "" && !cfg.IsTokenExpired() {
-		client := api.NewClient(currentProfile.Server)
-		client.SetToken(currentProfile.Auth.AccessToken)
-		ctx := cmd.Context()
-		serverStatus, err := client.GetAuthStatus(ctx)
-		if err != nil {
-			fmt.Println("Server:  Unable to verify (offline or token invalid)")
-		} else if serverStatus.Authenticated {
-			fmt.Println("Server:  Token verified with server")
-		} else {
-			fmt.Println("Server:  Token rejected by server")
-		}
+		printServerStatus(cmd.Context(), currentProfile.Server, currentProfile.Auth.AccessToken)
 	}
 
 	return nil
+}
+
+// printServerStatus asks the server whether it takes the token.
+func printServerStatus(ctx context.Context, server, token string) {
+	client := api.NewClient(server)
+	client.SetToken(token)
+	status, err := client.GetAuthStatus(ctx)
+	switch {
+	case err != nil:
+		fmt.Println("Server:  Unable to verify (offline or token invalid)")
+	case status.Authenticated:
+		fmt.Println("Server:  Token verified with server")
+	default:
+		fmt.Println("Server:  Token rejected by server")
+	}
 }
 
 func runLogout(cmd *cobra.Command, args []string) error {
@@ -299,23 +265,6 @@ func runLogout(cmd *cobra.Command, args []string) error {
 	fmt.Printf("Logged out from profile: %s\n", cfg.CurrentProfile)
 	fmt.Println("Note: Tokens are not revoked on the server. They will expire naturally.")
 	return nil
-}
-
-// NormalizeServerURL ensures the URL has an HTTP(S) scheme and no trailing
-// slashes. A bare hostname such as "api.example.com" is prefixed with "https://".
-// The function returns the cleaned URL suitable for use as a Client base URL.
-func NormalizeServerURL(url string) string {
-	if url != "" && !hasScheme(url) {
-		url = "https://" + url
-	}
-	for len(url) > 0 && url[len(url)-1] == '/' {
-		url = url[:len(url)-1]
-	}
-	return url
-}
-
-func hasScheme(rawURL string) bool {
-	return strings.HasPrefix(rawURL, "http://") || strings.HasPrefix(rawURL, "https://")
 }
 
 func formatDuration(d time.Duration) string {

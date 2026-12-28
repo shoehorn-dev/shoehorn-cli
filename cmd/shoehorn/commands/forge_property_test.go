@@ -7,6 +7,8 @@ import (
 
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/api"
 	"pgregory.net/rapid"
+
+	"github.com/shoehorn-dev/shoehorn-cli/pkg/config"
 )
 
 // Property: buildInputs with valid JSON always produces a superset of JSON keys.
@@ -196,10 +198,10 @@ func TestNormalizeServerURL_Property_AlwaysHasScheme(t *testing.T) {
 		scheme := rapid.SampledFrom([]string{"", "http://", "https://"}).Draw(t, "scheme")
 
 		input := scheme + host + port
-		got := NormalizeServerURL(input)
+		got := config.NormalizeServerURL(input)
 
 		if !strings.HasPrefix(got, "http://") && !strings.HasPrefix(got, "https://") {
-			t.Fatalf("NormalizeServerURL(%q) = %q, missing scheme", input, got)
+			t.Fatalf("config.NormalizeServerURL(%q) = %q, missing scheme", input, got)
 		}
 	})
 }
@@ -211,10 +213,10 @@ func TestNormalizeServerURL_Property_NoTrailingSlash(t *testing.T) {
 		trailing := rapid.SampledFrom([]string{"", "/", "//", "///"}).Draw(t, "trailing")
 
 		input := "http://" + host + trailing
-		got := NormalizeServerURL(input)
+		got := config.NormalizeServerURL(input)
 
 		if strings.HasSuffix(got, "/") {
-			t.Fatalf("NormalizeServerURL(%q) = %q, has trailing slash", input, got)
+			t.Fatalf("config.NormalizeServerURL(%q) = %q, has trailing slash", input, got)
 		}
 	})
 }

@@ -44,7 +44,7 @@ From Shoehorn 0.8.0, `install`, `enable` and `config --set` fail with the reason
 
 ## `addon sync`
 
-Run an addon's sync now instead of waiting for its schedule. Prints how it went, and fails when the sync fails. A sync that takes longer than 20 seconds is waited for, up to 45 seconds more, also while Shoehorn restarts or can't be reached for a moment. If the sync has no outcome by then, the command fails, names the run and tells you to look at `addon runs`. That is a sync that is still going, or one that a reload, a disable or a restart stopped: Shoehorn keeps no record of those.
+Run an addon's sync now instead of waiting for its schedule. Prints how it went, and fails when the sync fails. A sync that takes longer than 20 seconds is waited for, up to 45 seconds more, also while Shoehorn restarts or can't be reached for a moment. If the sync has no outcome by then, the command fails, names the run and tells you to look at `addon runs`. That is a sync that is still going, or one that was running when Shoehorn crashed. A sync that a reload, a disable or a normal restart stopped is in `addon runs` as failed.
 
 ```bash
 shoehorn addon sync my-addon
