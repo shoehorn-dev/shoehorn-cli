@@ -213,6 +213,9 @@ func printPublishResult(w io.Writer, res *api.AddonPublishResult) {
 	case res.LoadError != "":
 		lines = append(lines, "  It didn't load: "+res.LoadError)
 	}
+	if res.Retired {
+		lines = append(lines, "  Still retired: nobody can install it. Bring it back with: shoehorn addon restore "+res.Slug)
+	}
 	for _, l := range res.LimitsLowered {
 		lines = append(lines, "  Lowered limit, "+l)
 	}

@@ -43,6 +43,10 @@ type MockClient struct {
 	EnableAddonFunc          func(ctx context.Context, slug string) (*api.AddonLoad, error)
 	SyncAddonFunc            func(ctx context.Context, slug string) (*api.AddonSync, error)
 	ListAddonRunsFunc        func(ctx context.Context, slug string, limit int) ([]api.AddonRun, error)
+	ListItemChangesFunc      func(ctx context.Context, slug string, limit int) ([]api.ItemChange, error)
+	RetireItemFunc           func(ctx context.Context, slug string) (*api.ItemState, error)
+	RestoreItemFunc          func(ctx context.Context, slug string) (*api.ItemState, error)
+	ListRetiredItemsFunc     func(ctx context.Context, kind string) ([]*api.MarketplaceItem, error)
 	DisableAddonFunc         func(ctx context.Context, slug string) error
 	ListMarketplaceItemsFunc func(ctx context.Context, kind string) ([]*api.MarketplaceItem, error)
 	PublishAddonManifestFunc func(ctx context.Context, manifest map[string]any) (*api.PublishResult, error)
@@ -256,11 +260,39 @@ func (m *MockClient) SyncAddon(ctx context.Context, slug string) (*api.AddonSync
 	return m.SyncAddonFunc(ctx, slug)
 }
 
+func (m *MockClient) ListItemChanges(ctx context.Context, slug string, limit int) ([]api.ItemChange, error) {
+	if m.ListItemChangesFunc == nil {
+		panic("MockClient.ListItemChangesFunc not set")
+	}
+	return m.ListItemChangesFunc(ctx, slug, limit)
+}
+
 func (m *MockClient) ListAddonRuns(ctx context.Context, slug string, limit int) ([]api.AddonRun, error) {
 	if m.ListAddonRunsFunc == nil {
 		panic("MockClient.ListAddonRunsFunc not set")
 	}
 	return m.ListAddonRunsFunc(ctx, slug, limit)
+}
+
+func (m *MockClient) RetireItem(ctx context.Context, slug string) (*api.ItemState, error) {
+	if m.RetireItemFunc == nil {
+		panic("MockClient.RetireItemFunc not set")
+	}
+	return m.RetireItemFunc(ctx, slug)
+}
+
+func (m *MockClient) RestoreItem(ctx context.Context, slug string) (*api.ItemState, error) {
+	if m.RestoreItemFunc == nil {
+		panic("MockClient.RestoreItemFunc not set")
+	}
+	return m.RestoreItemFunc(ctx, slug)
+}
+
+func (m *MockClient) ListRetiredItems(ctx context.Context, kind string) ([]*api.MarketplaceItem, error) {
+	if m.ListRetiredItemsFunc == nil {
+		panic("MockClient.ListRetiredItemsFunc not set")
+	}
+	return m.ListRetiredItemsFunc(ctx, kind)
 }
 
 func (m *MockClient) DisableAddon(ctx context.Context, slug string) error {

@@ -47,6 +47,9 @@ type Client struct {
 	logger     *zap.Logger
 }
 
+// BaseURL is the Shoehorn server this client calls.
+func (c *Client) BaseURL() string { return c.baseURL }
+
 // NewClient creates a new API client pointed at baseURL with a 30-second
 // HTTP timeout, TLS 1.2 minimum, and redirect protection that strips the
 // Authorization header on cross-origin redirects to prevent credential leaks (S1, S3).

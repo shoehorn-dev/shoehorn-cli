@@ -151,6 +151,7 @@ func addStoredFacts(ctx context.Context, client *api.Client, slug string, status
 		return nil
 	}
 	status.Name, status.Version, status.Schedule = inst.Name, inst.Version, inst.Schedule
+	status.Retired, status.WebhookPath = inst.Retired, inst.WebhookPath
 	status.LastSyncReason, status.LastSyncErrorCode, status.LastSyncItems = inst.LastSyncReason, inst.LastSyncErrorCode, inst.LastSyncItems
 	if status.AddonStatus == "" {
 		status.AddonStatus = inst.AddonStatus
@@ -232,7 +233,7 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 	statusText := tui.StatusColor(shown).Render(shown)
 	if status.AutoDisabled || status.AddonStatus == "switched_off" {
 		statusText = tui.ErrorStyle.Render("switched off") +
-			fmt.Sprintf(" (%d syncs in a row crashed). Start it again with: shoehorn addon enable %s", status.ConsecutiveErrors, slug)
+			fmt.Sprintf(" (%d syncs in a row threw an error, crashed or timed out). Start it again with: shoehorn addon enable %s", status.ConsecutiveErrors, slug)
 	}
 
 	if status.AddonsOff {
@@ -261,6 +262,12 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 	}
 	if status.Version != "" {
 		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Version", Value: addonLine(status.Version)})
+	}
+	if status.Retired {
+		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Retired", Value: "yes. Nobody can install it, and it stays installed here"})
+	}
+	if status.WebhookPath != "" {
+		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Webhook Address", Value: addonLine(client.BaseURL() + status.WebhookPath)})
 	}
 	if status.Schedule != "" {
 		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Schedule", Value: addonLine(status.Schedule)})
@@ -570,8 +577,12 @@ func logFieldsText(e *api.AddonLogEntry) string {
 var addonBrowseCmd = &cobra.Command{
 	Use:   "browse",
 	Short: "Browse available addons in the marketplace",
-	RunE:  runAddonBrowse,
+	Long: `Lists the addons you can install. --retired lists the ones that were taken out of the
+marketplace instead, for people who publish addons (marketplace:admin).`,
+	RunE: runAddonBrowse,
 }
+
+var addonBrowseRetired bool
 
 func runAddonBrowse(cmd *cobra.Command, _ []string) error {
 	client, err := api.NewClientFromConfig(api.WithLogger(Logger))
@@ -580,6 +591,9 @@ func runAddonBrowse(cmd *cobra.Command, _ []string) error {
 	}
 
 	result, spinErr := tui.RunSpinner("Loading marketplace...", func() (any, error) {
+		if addonBrowseRetired {
+			return client.ListRetiredItems(cmd.Context(), "addon")
+		}
 		return client.ListMarketplaceItems(cmd.Context(), "addon")
 	})
 	if spinErr != nil {
@@ -597,6 +611,10 @@ func runAddonBrowse(cmd *cobra.Command, _ []string) error {
 	}
 
 	if len(items) == 0 {
+		if addonBrowseRetired {
+			fmt.Println("No retired addons.")
+			return nil
+		}
 		fmt.Println("No addons available in the marketplace.")
 		return nil
 	}
@@ -608,6 +626,10 @@ func runAddonBrowse(cmd *cobra.Command, _ []string) error {
 	}
 
 	if mode == ui.ModeInteractive {
+		title := "Available Addons"
+		if addonBrowseRetired {
+			title = "Retired Addons"
+		}
 		tuiCols := []table.Column{
 			{Title: "Slug", Width: 24},
 			{Title: "Name", Width: 28},
@@ -620,7 +642,7 @@ func runAddonBrowse(cmd *cobra.Command, _ []string) error {
 			tuiRows[i] = table.Row(r)
 		}
 		_, err = tui.RunTable(tui.TableConfig{
-			Title:   fmt.Sprintf("Available Addons (%d)", len(items)),
+			Title:   fmt.Sprintf("%s (%d)", title, len(items)),
 			Columns: tuiCols,
 			Rows:    tuiRows,
 		})
@@ -635,6 +657,8 @@ func runAddonBrowse(cmd *cobra.Command, _ []string) error {
 
 func init() {
 	addonLogsCmd.Flags().IntVar(&addonLogsLimit, "limit", 100, "how many of the newest lines to show, 100 at most")
+
+	addonBrowseCmd.Flags().BoolVar(&addonBrowseRetired, "retired", false, "list the retired addons instead")
 
 	addonCmd.AddCommand(addonListCmd)
 	addonCmd.AddCommand(addonStatusCmd)

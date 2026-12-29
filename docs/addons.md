@@ -18,7 +18,7 @@ shoehorn addon status my-addon
 shoehorn addon status my-addon -o json
 ```
 
-From Shoehorn 0.8.0 the status is the stored one, in the words `addon list` uses: `running`, `error`, `stopped`, `switched_off` or `loading`. It also shows the addon's name, version and schedule, how the last sync ended (`ok, 42 items` or `failed (threw, UPSTREAM)`), the limits the addon runs with, and says so when addons are turned off for the whole install. `-o json` gives all of it in one document.
+From Shoehorn 0.8.0 the status is the stored one, in the words `addon list` uses: `running`, `error`, `stopped`, `switched_off` or `loading`. It also shows the addon's name, version and schedule, how the last sync ended (`ok, 42 items` or `failed (threw, UPSTREAM)`), the limits the addon runs with, and says so when addons are turned off for the whole install. For an addon that takes webhooks from GitHub, GitLab, Stripe or another service that signs them, it shows the address to give that service. `-o json` gives all of it in one document.
 
 The command fails for an addon that isn't installed.
 
@@ -62,6 +62,17 @@ shoehorn addon runs my-addon --limit 5 --output json
 ```
 
 Needs Shoehorn 0.8.0. A token with `marketplace:read` gets the runs without the error text and the message; `marketplace:write` gets all of it.
+
+## `addon changes`
+
+List who published, installed, configured, enabled, disabled, uninstalled, retired or restored an addon, and who set or deleted its secrets, newest first. A config change names the settings and not their values. An uninstalled addon keeps its list, and it works for widgets and templates too.
+
+```bash
+shoehorn addon changes my-addon
+shoehorn addon changes my-addon --limit 100 --output json
+```
+
+Needs Shoehorn 0.8.0 and a token with `marketplace:write`.
 
 ## `addon reload`
 
@@ -111,7 +122,7 @@ shoehorn addon secret set my-addon api_token < token.txt
 
 The line ending at the end of the input is dropped, and an empty value is refused. A value can still be the last argument (`secret set my-addon api_token s3cr3t`), but then it stays in your shell history and other users of the machine can see it while the command runs. A lone `-` as the value means standard input.
 
-From Shoehorn 0.8.0, the addon has to be installed, and `secret set` takes only a key the addon's manifest declares as a secret field. Any other key is refused with the list of secrets it does declare.
+From Shoehorn 0.8.0, the addon has to be installed, and `secret set` takes only a key the addon's manifest declares as a secret field. Any other key is refused with the list of secrets it does declare. A secret that checks a service's webhooks takes at least 16 characters.
 
 Secrets need a token with `marketplace:write`, like config. Tokens with only `admin:write` still work for now; that route goes in Shoehorn 1.0.
 
@@ -136,7 +147,23 @@ Browse the addon marketplace. Lists every addon, also when the marketplace has m
 
 ```bash
 shoehorn addon browse
+shoehorn addon browse --retired
 ```
+
+`--retired` lists the addons that were taken out of the marketplace instead. It needs Shoehorn 0.8.0 and a token with `marketplace:admin`.
+
+## `addon retire` / `addon restore`
+
+Take an addon out of the marketplace, and bring it back.
+
+```bash
+shoehorn addon retire my-addon
+shoehorn addon restore my-addon
+```
+
+Nobody can install a retired addon. Where it's installed it keeps running, and you can still publish fixes to it: it stays retired. Its slug stays taken.
+
+Needs Shoehorn 0.8.0 and a token with `marketplace:admin`.
 
 ## `addon publish`
 

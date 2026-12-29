@@ -46,6 +46,8 @@ type AddonPublishResult struct {
 	LoadError        string   `json:"loadError" yaml:"loadError"`
 	// LimitsLowered says which limits the addon asked for and doesn't get on this server.
 	LimitsLowered []string `json:"limitsLowered" yaml:"limitsLowered"`
+	// Retired: the addon is out of the marketplace, and publishing left it there.
+	Retired bool `json:"retired" yaml:"retired"`
 }
 
 // ErrValidateEndpointMissing means the server has no POST /api/v1/marketplace/validate: an API

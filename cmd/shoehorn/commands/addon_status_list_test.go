@@ -130,7 +130,7 @@ func TestAddonStatus_JSONCarriesTheFacts(t *testing.T) {
 	addonRoutes(t, map[string]route{
 		statusPath: {200, `{"slug":"jira-sync","status":"ready","addonStatus":"running","enabled":true,"syncStatus":"failed"}`},
 		installedPath: {200, `{"itemSlug":"jira-sync","itemKind":"addon","itemVersion":"1.0.1","enabled":true,"name":"Jira sync",
-			"schedule":"0 * * * *","lastSyncReason":"threw","lastSyncErrorCode":"UPSTREAM","lastSyncItems":0}`},
+			"schedule":"0 * * * *","lastSyncReason":"threw","lastSyncErrorCode":"UPSTREAM","lastSyncItems":0,"retired":true}`},
 	})
 	// The flag's value outlives a run: tests share one command tree.
 	t.Cleanup(func() { _ = rootCmd.PersistentFlags().Set("output", "table") })
@@ -144,7 +144,7 @@ func TestAddonStatus_JSONCarriesTheFacts(t *testing.T) {
 	}
 	for key, want := range map[string]any{
 		"status": "ready", "addonStatus": "running", "name": "Jira sync", "version": "1.0.1",
-		"schedule": "0 * * * *", "lastSyncReason": "threw", "lastSyncErrorCode": "UPSTREAM", "lastSyncItems": 0.0,
+		"schedule": "0 * * * *", "lastSyncReason": "threw", "lastSyncErrorCode": "UPSTREAM", "lastSyncItems": 0.0, "retired": true,
 	} {
 		if got[key] != want {
 			t.Errorf("%s = %v, want %v (%v)", key, got[key], want, got)

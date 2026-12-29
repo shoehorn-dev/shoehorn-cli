@@ -35,6 +35,10 @@ type Addon struct {
 
 	// LoadError is why a new installation doesn't run (Shoehorn 0.8.0 and later).
 	LoadError string `json:"loadError,omitempty" yaml:"loadError,omitempty"`
+	// Retired: the addon is out of the marketplace. It keeps running here.
+	Retired bool `json:"retired,omitempty" yaml:"retired,omitempty"`
+	// WebhookPath is where services that sign their webhooks deliver. Empty when it takes none.
+	WebhookPath string `json:"webhookPath,omitempty" yaml:"webhookPath,omitempty"`
 
 	// What an addon is called, when it syncs and how its last sync ended (Shoehorn 0.8.0 and
 	// later). LastSyncReason is threw, timed_out, crashed or reported; LastSyncErrorCode the kind
@@ -109,6 +113,10 @@ type AddonStatus struct {
 	LastSyncReason    string `json:"lastSyncReason,omitempty" yaml:"lastSyncReason,omitempty"`
 	LastSyncErrorCode string `json:"lastSyncErrorCode,omitempty" yaml:"lastSyncErrorCode,omitempty"`
 	LastSyncItems     *int64 `json:"lastSyncItems,omitempty" yaml:"lastSyncItems,omitempty"`
+	// Retired: the addon is out of the marketplace. It keeps running here.
+	Retired bool `json:"retired,omitempty" yaml:"retired,omitempty"`
+	// WebhookPath is where services that sign their webhooks deliver. Empty when it takes none.
+	WebhookPath string `json:"webhookPath,omitempty" yaml:"webhookPath,omitempty"`
 }
 
 // AddonLimits is the most a loaded addon may use.
@@ -235,6 +243,42 @@ func (c *Client) ListAddonRuns(ctx context.Context, slug string, limit int) ([]A
 	return resp.Runs, nil
 }
 
+// ItemChange is one recorded change to a marketplace item: who did what, and when.
+type ItemChange struct {
+	ID                 string   `json:"id" yaml:"id"`
+	Change             string   `json:"change" yaml:"change"`
+	At                 string   `json:"at" yaml:"at"`
+	By                 string   `json:"by" yaml:"by"`
+	ByType             string   `json:"byType" yaml:"byType"`
+	ActorEmail         string   `json:"actorEmail,omitempty" yaml:"actorEmail,omitempty"`
+	Slug               string   `json:"slug" yaml:"slug"`
+	Kind               string   `json:"kind,omitempty" yaml:"kind,omitempty"`
+	Version            string   `json:"version,omitempty" yaml:"version,omitempty"`
+	PreviousVersion    string   `json:"previousVersion,omitempty" yaml:"previousVersion,omitempty"`
+	CodeSHA256         string   `json:"codeSha256,omitempty" yaml:"codeSha256,omitempty"`
+	PreviousCodeSHA256 string   `json:"previousCodeSha256,omitempty" yaml:"previousCodeSha256,omitempty"`
+	FrontendSHA256     string   `json:"frontendSha256,omitempty" yaml:"frontendSha256,omitempty"`
+	PreviousFrontend   string   `json:"previousFrontendSha256,omitempty" yaml:"previousFrontendSha256,omitempty"`
+	AddedPermissions   []string `json:"addedPermissions,omitempty" yaml:"addedPermissions,omitempty"`
+	ConfigKeys         []string `json:"configKeys,omitempty" yaml:"configKeys,omitempty"`
+	MoreConfigKeys     int      `json:"moreConfigKeys,omitempty" yaml:"moreConfigKeys,omitempty"`
+	SecretKey          string   `json:"secretKey,omitempty" yaml:"secretKey,omitempty"`
+	SecretsRemoved     int64    `json:"secretsRemoved,omitempty" yaml:"secretsRemoved,omitempty"`
+	EntitiesRemoved    int      `json:"entitiesRemoved,omitempty" yaml:"entitiesRemoved,omitempty"`
+}
+
+// ListItemChanges returns who changed a marketplace item, newest first.
+func (c *Client) ListItemChanges(ctx context.Context, slug string, limit int) ([]ItemChange, error) {
+	var resp struct {
+		Changes []ItemChange `json:"changes"`
+	}
+	path := fmt.Sprintf("/api/v1/marketplace/%s/changes?limit=%d", url.PathEscape(slug), limit)
+	if err := c.Get(ctx, path, &resp); err != nil {
+		return nil, fmt.Errorf("list changes: %w", err)
+	}
+	return resp.Changes, nil
+}
+
 // DisableAddon disables an addon without uninstalling.
 func (c *Client) DisableAddon(ctx context.Context, slug string) error {
 	if err := c.Post(ctx, fmt.Sprintf("/api/v1/marketplace/%s/disable", url.PathEscape(slug)), nil, nil); err != nil {
@@ -295,8 +339,57 @@ func (c *Client) GetAddonLogs(ctx context.Context, slug string, limit int) ([]*A
 	return entries, nil
 }
 
+// ItemRetired is the status of an item that was taken out of the marketplace.
+const ItemRetired = "deprecated"
+
+// ItemState is where an item stands after a retire or a restore.
+type ItemState struct {
+	Slug   string `json:"slug" yaml:"slug"`
+	Status string `json:"status" yaml:"status"`
+}
+
+// RetireItem takes an item out of the marketplace. It keeps running where it is installed.
+func (c *Client) RetireItem(ctx context.Context, slug string) (*ItemState, error) {
+	return c.setItemState(ctx, slug, "retire")
+}
+
+// RestoreItem brings a retired item back to the marketplace.
+func (c *Client) RestoreItem(ctx context.Context, slug string) (*ItemState, error) {
+	return c.setItemState(ctx, slug, "restore")
+}
+
+func (c *Client) setItemState(ctx context.Context, slug, act string) (*ItemState, error) {
+	var state ItemState
+	if err := c.Post(ctx, fmt.Sprintf("/api/v1/marketplace/%s/%s", url.PathEscape(slug), act), nil, &state); err != nil {
+		return nil, fmt.Errorf("%s addon: %w", act, err)
+	}
+	return &state, nil
+}
+
+// ErrMayNotListRetired means the server answered with the marketplace itself: only people who
+// publish get the retired items.
+var ErrMayNotListRetired = errors.New("listing retired addons takes the marketplace:admin permission")
+
+// ListRetiredItems lists the items that were taken out of the marketplace.
+func (c *Client) ListRetiredItems(ctx context.Context, kind string) ([]*MarketplaceItem, error) {
+	items, err := c.listItems(ctx, kind, ItemRetired)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		if item.Status != ItemRetired {
+			return nil, ErrMayNotListRetired
+		}
+	}
+	return items, nil
+}
+
 // ListMarketplaceItems lists available marketplace items (for browsing before install).
 func (c *Client) ListMarketplaceItems(ctx context.Context, kind string) ([]*MarketplaceItem, error) {
+	return c.listItems(ctx, kind, "")
+}
+
+func (c *Client) listItems(ctx context.Context, kind, status string) ([]*MarketplaceItem, error) {
 	// The marketplace answers a page at a time. The pages are followed by what came back and not
 	// by the limit the answer reports: before 0.8.0 that was the limit the request sent.
 	items := make([]*MarketplaceItem, 0)
@@ -304,6 +397,9 @@ func (c *Client) ListMarketplaceItems(ctx context.Context, kind string) ([]*Mark
 		q := url.Values{}
 		if kind != "" {
 			q.Set("kind", kind)
+		}
+		if status != "" {
+			q.Set("status", status)
 		}
 		q.Set("limit", strconv.Itoa(marketplacePageSize))
 		q.Set("offset", strconv.Itoa(len(items)))
