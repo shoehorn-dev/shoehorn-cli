@@ -27,15 +27,20 @@ type EnvCredentials struct {
 
 // CredentialsFromEnv returns the credentials to use instead of the profile. ok is false unless
 // both a server and a token are set: a token alone is never sent to a profile's server, which
-// may be another Shoehorn. --profile and --config go before the environment.
+// may be another Shoehorn. A server alone is an error: a command meant for it would run against the
+// profile's. --profile and --config go before the environment.
 func CredentialsFromEnv() (creds EnvCredentials, ok bool, err error) {
 	server := NormalizeServerURL(os.Getenv(EnvServer))
 	if server == "" || profileOverride != "" || pathOverride != "" {
 		return EnvCredentials{}, false, nil
 	}
 	token, source, err := TokenFromEnv()
-	if err != nil || token == "" {
+	if err != nil {
 		return EnvCredentials{}, false, err
+	}
+	if token == "" {
+		return EnvCredentials{}, false, fmt.Errorf("%s is set to %s without a token. Set %s too, or unset %s to use your profile",
+			EnvServer, server, EnvToken, EnvServer)
 	}
 	if err := CheckServerURL(server); err != nil {
 		return EnvCredentials{}, false, fmt.Errorf("%s: %w", EnvServer, err)

@@ -5,8 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/shoehorn-dev/shoehorn-cli/pkg/api"
+	"github.com/spf13/pflag"
 )
 
 // Text an addon wrote reaches a terminal through these commands: a log line, what a sync said, its
@@ -312,4 +316,58 @@ func TestAddonLoadError_IsOnePlainLine(t *testing.T) {
 			t.Errorf("JSON output changed the reason: %q", out)
 		}
 	})
+}
+
+// What a publish prints comes from the manifest and from the addon's own code (P-SEC-3).
+func TestAddonPublish_PrintsNoControls(t *testing.T) {
+	var out strings.Builder
+	printPublishResult(&out, &api.AddonPublishResult{Slug: "s", Name: hostile, Version: "1.0.0", LoadError: hostile,
+		AddedPermissions: []string{hostile}, LimitsLowered: []string{hostile}})
+	if n := strings.Count(out.String(), "seventh"); n != 4 {
+		t.Errorf("printed %d of the 4 texts: %q", n, out.String())
+	}
+	assertPlain(t, "the result", out.String())
+
+	resetPublishState(t, nil)
+	_, err := confirmAddedPermissions(io.Discard, []string{hostile})
+	if err == nil {
+		t.Fatal("no error without a terminal")
+	}
+	assertPlain(t, "the error without a terminal", err.Error())
+
+	resetPublishState(t, strings.NewReader("n\n"))
+	out.Reset()
+	if _, err := confirmAddedPermissions(&out, []string{hostile}); err != nil {
+		t.Fatal(err)
+	}
+	assertPlain(t, "the question", out.String())
+}
+
+// What the error says to pass to --accept-permissions reads back as the same permissions.
+func TestAcceptValue_ReadsBack(t *testing.T) {
+	want := []string{"entities:write", "https://api.example.com/a,b/*", `https://api.example.com/"c"/*`}
+	var got []string
+	flags := pflag.NewFlagSet("t", pflag.ContinueOnError)
+	flags.StringSliceVar(&got, "accept-permissions", nil, "")
+	if err := flags.Parse([]string{"--accept-permissions", acceptValue(want)}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("read back %q, want %q", got, want)
+	}
+	if got := acceptValue([]string{"a:b", "c:d"}); got != "a:b,c:d" {
+		t.Errorf("acceptValue = %q", got)
+	}
+}
+
+// What validate prints to paste into a pipeline is read back as the same permissions (P-API-1).
+func TestPrintValidateResult_IsPlainAndPastes(t *testing.T) {
+	var out strings.Builder
+	printValidateResult(&out,
+		&api.AddonValidateResult{Slug: "jira-sync", Version: "1.0.0", LimitsLowered: []string{hostile}},
+		&api.PermissionsAddedError{Added: []string{`secret:"a key" api.example.com`, "https://api.example.com/a,b/*", hostile}})
+	assertPlain(t, "validate", out.String())
+	if want := `--accept-permissions '"secret:""a key"" api.example.com","https://api.example.com/a,b/*",`; !strings.Contains(out.String(), want) {
+		t.Errorf("validate printed %q, want %q in it", out.String(), want)
+	}
 }

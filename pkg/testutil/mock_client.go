@@ -43,7 +43,7 @@ type MockClient struct {
 	EnableAddonFunc          func(ctx context.Context, slug string) (*api.AddonLoad, error)
 	SyncAddonFunc            func(ctx context.Context, slug string) (*api.AddonSync, error)
 	ListAddonRunsFunc        func(ctx context.Context, slug string, limit int) ([]api.AddonRun, error)
-	ListItemChangesFunc      func(ctx context.Context, slug string, limit int) ([]api.ItemChange, error)
+	ListItemChangesFunc      func(ctx context.Context, slug string, limit int) ([]api.ItemChange, bool, error)
 	RetireItemFunc           func(ctx context.Context, slug string) (*api.ItemState, error)
 	RestoreItemFunc          func(ctx context.Context, slug string) (*api.ItemState, error)
 	ListRetiredItemsFunc     func(ctx context.Context, kind string) ([]*api.MarketplaceItem, error)
@@ -260,7 +260,7 @@ func (m *MockClient) SyncAddon(ctx context.Context, slug string) (*api.AddonSync
 	return m.SyncAddonFunc(ctx, slug)
 }
 
-func (m *MockClient) ListItemChanges(ctx context.Context, slug string, limit int) ([]api.ItemChange, error) {
+func (m *MockClient) ListItemChanges(ctx context.Context, slug string, limit int) ([]api.ItemChange, bool, error) {
 	if m.ListItemChangesFunc == nil {
 		panic("MockClient.ListItemChangesFunc not set")
 	}

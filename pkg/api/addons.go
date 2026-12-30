@@ -267,16 +267,18 @@ type ItemChange struct {
 	EntitiesRemoved    int      `json:"entitiesRemoved,omitempty" yaml:"entitiesRemoved,omitempty"`
 }
 
-// ListItemChanges returns who changed a marketplace item, newest first.
-func (c *Client) ListItemChanges(ctx context.Context, slug string, limit int) ([]ItemChange, error) {
+// ListItemChanges returns who changed a marketplace item, newest first, and whether there are
+// older changes than these.
+func (c *Client) ListItemChanges(ctx context.Context, slug string, limit int) ([]ItemChange, bool, error) {
 	var resp struct {
 		Changes []ItemChange `json:"changes"`
+		HasMore bool         `json:"hasMore"`
 	}
 	path := fmt.Sprintf("/api/v1/marketplace/%s/changes?limit=%d", url.PathEscape(slug), limit)
 	if err := c.Get(ctx, path, &resp); err != nil {
-		return nil, fmt.Errorf("list changes: %w", err)
+		return nil, false, fmt.Errorf("list changes: %w", err)
 	}
-	return resp.Changes, nil
+	return resp.Changes, resp.HasMore, nil
 }
 
 // DisableAddon disables an addon without uninstalling.

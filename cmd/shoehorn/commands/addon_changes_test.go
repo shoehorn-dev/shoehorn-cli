@@ -49,6 +49,28 @@ func TestAddonChanges_JSONAndLimit(t *testing.T) {
 	}
 }
 
+func TestMoreChanges(t *testing.T) {
+	if got := moreChanges(20); !strings.Contains(got, "newest 20") || !strings.Contains(got, "--limit, up to 100") {
+		t.Errorf("20 shown: %q", got)
+	}
+	if got := moreChanges(maxAddonChanges); strings.Contains(got, "--limit") {
+		t.Errorf("no larger limit to point at: %q", got)
+	}
+}
+
+func TestAddonChanges_SaysWhenThereAreMore(t *testing.T) {
+	for body, want := range map[string]bool{
+		strings.TrimSuffix(fourChanges, "}") + `,"hasMore":true}`:  true,
+		strings.TrimSuffix(fourChanges, "}") + `,"hasMore":false}`: false,
+	} {
+		addonServer(t, http.MethodGet, "/api/v1/marketplace/jira-sync/changes?limit=20", 200, body)
+		out, err := runAddonCommand(t, "changes", "jira-sync", "--no-interactive")
+		if err != nil || strings.Contains(out, "These are the newest 4 changes") != want {
+			t.Errorf("more %v: printed %q, %v", want, out, err)
+		}
+	}
+}
+
 func TestAddonChanges_NoneAndAnOlderServer(t *testing.T) {
 	addonServer(t, http.MethodGet, "/api/v1/marketplace/jira-sync/changes?limit=20", 200, `{"changes":[]}`)
 	out, err := runAddonCommand(t, "changes", "jira-sync", "--no-interactive")

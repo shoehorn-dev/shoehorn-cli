@@ -23,7 +23,9 @@ var addonChangesCmd = &cobra.Command{
 	Use:   "changes <slug>",
 	Short: "List who changed an addon",
 	Long: `Lists who published, installed, configured, enabled, disabled, uninstalled, retired or restored
-an addon, and who set or deleted its secrets, newest first. An uninstalled addon keeps its list.`,
+an addon, and who set or deleted its secrets, newest first. An uninstalled addon keeps its list.
+
+switched_off is Shoehorn's own: it stopped the addon because its scheduled syncs kept throwing, crashing or timing out.`,
 	Args: cobra.ExactArgs(1),
 	RunE: runAddonChanges,
 }
@@ -34,13 +36,19 @@ func runAddonChanges(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	more := false
 	result, spinErr := tui.RunSpinner("Loading changes...", func() (any, error) {
-		return client.ListItemChanges(cmd.Context(), slug, addonChangesLimit)
+		list, hasMore, err := client.ListItemChanges(cmd.Context(), slug, addonChangesLimit)
+		more = hasMore
+		return list, err
 	})
 	if spinErr != nil {
 		return addonRunsError(spinErr)
 	}
 	changes := result.([]api.ItemChange)
+	if more {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), moreChanges(len(changes)))
+	}
 
 	switch ui.DetectMode(Interactive(), NoInteractive(), OutputFormat()) {
 	case ui.ModeJSON:
@@ -62,6 +70,14 @@ func runAddonChanges(cmd *cobra.Command, args []string) error {
 	}
 	ui.RenderTable([]string{"When", "Change", "By", "Details"}, rows)
 	return nil
+}
+
+// moreChanges says that a list was cut off. It goes to stderr, so JSON and YAML stay whole.
+func moreChanges(shown int) string {
+	if shown < maxAddonChanges {
+		return fmt.Sprintf("These are the newest %d changes. List more with --limit, up to %d.", shown, maxAddonChanges)
+	}
+	return fmt.Sprintf("These are the newest %d changes. Older ones are in the audit log.", shown)
 }
 
 // changeDetails is what a change touched, in one line.

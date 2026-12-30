@@ -13,8 +13,8 @@ func TestCredentialsFromEnv(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, server, token, tokenFile, profile, path string
-		want                                    EnvCredentials
-		wantOK, wantErr                         bool
+		want                                          EnvCredentials
+		wantOK, wantErr                               bool
 	}{
 		{name: "nothing set"},
 		{name: "both", server: "https://idp.example.com", token: "shp_a", wantOK: true,
@@ -24,7 +24,8 @@ func TestCredentialsFromEnv(t *testing.T) {
 		{name: "the file goes first", server: "https://idp.example.com", token: "shp_a", tokenFile: file, wantOK: true,
 			want: EnvCredentials{Server: "https://idp.example.com", Token: "shp_from_file", TokenVariable: EnvTokenFile}},
 		{name: "a token alone isn't sent to the profile's server", token: "shp_a"},
-		{name: "a server alone", server: "https://idp.example.com"},
+		{name: "a server alone doesn't fall back to the profile's", server: "https://idp.example.com", wantErr: true},
+		{name: "a server alone, with --profile", server: "https://idp.example.com", profile: "staging"},
 		{name: "--profile goes first", server: "https://idp.example.com", token: "shp_a", profile: "staging"},
 		{name: "--config goes first", server: "https://idp.example.com", token: "shp_a", path: "other.yaml"},
 		{name: "plain HTTP to another machine", server: "http://idp.example.com", token: "shp_a", wantErr: true},

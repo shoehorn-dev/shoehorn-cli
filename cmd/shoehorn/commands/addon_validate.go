@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strings"
 
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/api"
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/tui"
@@ -118,7 +117,7 @@ func printManifestProblems(w io.Writer, refused *api.ManifestProblemsError) stri
 	summary := refused.Summary()
 	_, _ = fmt.Fprintln(w, summary+":") // terminal output; nothing to do if stderr is gone
 	for _, problem := range refused.Problems {
-		_, _ = fmt.Fprintln(w, "  - "+problem)
+		_, _ = fmt.Fprintln(w, "  - "+addonLine(problem))
 	}
 	if more := refused.Total() - len(refused.Problems); more > 0 {
 		_, _ = fmt.Fprintf(w, "  and %d more\n", more)
@@ -134,13 +133,15 @@ func printValidateResult(w io.Writer, res *api.AddonValidateResult, toAccept *ap
 	lines := []string{fmt.Sprintf("Ready to publish: %q %s %s.", res.Slug, res.Version, what)}
 	if toAccept != nil {
 		lines = append(lines, "Publishing asks you to accept these permissions:")
-		for _, permission := range toAccept.Added {
-			lines = append(lines, "  - "+permission)
+		shown := make([]string, len(toAccept.Added))
+		for i, permission := range toAccept.Added {
+			shown[i] = addonLine(permission)
+			lines = append(lines, "  - "+shown[i])
 		}
-		lines = append(lines, fmt.Sprintf("In a pipeline, publish with --accept-permissions '%s'.", strings.Join(toAccept.Added, ",")))
+		lines = append(lines, fmt.Sprintf("In a pipeline, publish with --accept-permissions '%s'.", acceptValue(shown)))
 	}
 	for _, limit := range res.LimitsLowered {
-		lines = append(lines, "  Lowered limit, "+limit)
+		lines = append(lines, "  Lowered limit, "+addonLine(limit))
 	}
 	lines = append(lines, "Nothing was stored.")
 	for _, line := range lines {

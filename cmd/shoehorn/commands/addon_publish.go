@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -118,7 +119,7 @@ func runAddonPublish(cmd *cobra.Command, _ []string) error {
 	// stop here, as it does for install, enable and config --set.
 	if res.LoadError != "" {
 		cmd.SilenceUsage = true
-		return fmt.Errorf("addon %q is published, but it didn't load: %s", res.Slug, res.LoadError)
+		return fmt.Errorf("addon %q is published, but it didn't load: %s", res.Slug, addonLine(res.LoadError))
 	}
 	return nil
 }
@@ -175,21 +176,35 @@ func runPublish(cmd *cobra.Command, client *api.Client, manifest, backend []byte
 // confirmAddedPermissions asks whether to publish with the permissions a version adds. With
 // nobody to ask, it returns an error that names them and the flag that accepts them.
 func confirmAddedPermissions(w io.Writer, added []string) (bool, error) {
+	shown := make([]string, len(added))
+	for i, p := range added {
+		shown[i] = addonLine(p)
+	}
 	reader := publishPromptInput()
 	if reader == nil {
 		return false, fmt.Errorf("this version asks for permissions the published one doesn't have: %s. "+
 			"To publish it, run again with --accept-permissions '%s'",
-			strings.Join(added, ", "), strings.Join(added, ","))
+			strings.Join(shown, ", "), acceptValue(shown))
 	}
 	if _, err := fmt.Fprintln(w, "This version asks for permissions the published one doesn't have:"); err != nil {
 		return false, fmt.Errorf("write prompt: %w", err)
 	}
-	for _, p := range added {
+	for _, p := range shown {
 		if _, err := fmt.Fprintf(w, "  - %s\n", p); err != nil {
 			return false, fmt.Errorf("write prompt: %w", err)
 		}
 	}
 	return tui.Confirm("Publish it with these permissions?", false, reader)
+}
+
+// acceptValue is what --accept-permissions reads back as permissions. The flag splits on commas, so
+// a permission that has one is quoted.
+func acceptValue(permissions []string) string {
+	var b strings.Builder
+	w := csv.NewWriter(&b)
+	_ = w.Write(permissions) // a strings.Builder never fails
+	w.Flush()
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 func printPublishResult(w io.Writer, res *api.AddonPublishResult) {
@@ -199,10 +214,10 @@ func printPublishResult(w io.Writer, res *api.AddonPublishResult) {
 	}
 	lines := []string{
 		fmt.Sprintf("Addon %q %s (version %s).", res.Slug, action, res.Version),
-		"  Name: " + res.Name,
+		"  Name: " + addonLine(res.Name),
 	}
 	if !res.Created && len(res.AddedPermissions) > 0 {
-		lines = append(lines, "  New permissions: "+strings.Join(res.AddedPermissions, ", "))
+		lines = append(lines, "  New permissions: "+addonLine(strings.Join(res.AddedPermissions, ", ")))
 	}
 	if res.Created && res.Installed {
 		lines = append(lines, "  Installed for your tenant.")
@@ -211,13 +226,13 @@ func printPublishResult(w io.Writer, res *api.AddonPublishResult) {
 	case res.Loaded:
 		lines = append(lines, "  Running this version.")
 	case res.LoadError != "":
-		lines = append(lines, "  It didn't load: "+res.LoadError)
+		lines = append(lines, "  It didn't load: "+addonLine(res.LoadError))
 	}
 	if res.Retired {
 		lines = append(lines, "  Still retired: nobody can install it. Bring it back with: shoehorn addon restore "+res.Slug)
 	}
 	for _, l := range res.LimitsLowered {
-		lines = append(lines, "  Lowered limit, "+l)
+		lines = append(lines, "  Lowered limit, "+addonLine(l))
 	}
 	for _, l := range lines {
 		_, _ = fmt.Fprintln(w, l) // terminal output; nothing to do if stdout is gone

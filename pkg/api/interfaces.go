@@ -48,7 +48,7 @@ type AddonClient interface {
 	EnableAddon(ctx context.Context, slug string) (*AddonLoad, error)
 	SyncAddon(ctx context.Context, slug string) (*AddonSync, error)
 	ListAddonRuns(ctx context.Context, slug string, limit int) ([]AddonRun, error)
-	ListItemChanges(ctx context.Context, slug string, limit int) ([]ItemChange, error)
+	ListItemChanges(ctx context.Context, slug string, limit int) ([]ItemChange, bool, error)
 	DisableAddon(ctx context.Context, slug string) error
 	RetireItem(ctx context.Context, slug string) (*ItemState, error)
 	RestoreItem(ctx context.Context, slug string) (*ItemState, error)
