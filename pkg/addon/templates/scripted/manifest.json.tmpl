@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/{{.SDKPackage}}/manifest.schema.json",
+  "schemaVersion": 1,
+  "kind": "addon",
+  "metadata": {
+    "slug": "{{.Name}}",
+    "name": "{{.DisplayName}}",
+    "version": "0.1.0",
+    "description": "A Shoehorn addon",
+    "author": {
+      "name": "Your Name"
+    },
+    "category": "custom",
+    "tier": "free",
+    "minShoehornVersion": "{{.MinShoehornVersion}}"
+  },
+  "addon": {
+    "tier": "scripted",
+    "runtime": "quickjs",
+    "permissions": {
+      "network": [],
+      "shoehorn": ["entities:read"]
+    },
+    "sync": {
+      "schedule": "0 * * * *",
+      "function": "sync"
+    }
+  }
+}

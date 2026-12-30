@@ -60,6 +60,18 @@ All commands accept these flags:
 
 Debug logging can also be enabled with `SHOEHORN_DEBUG=1`.
 
+## Credentials from the Environment
+
+In a pipeline, set these instead of signing in. No config file is needed:
+
+| Variable | Description |
+|----------|-------------|
+| `SHOEHORN_SERVER` | The Shoehorn to use |
+| `SHOEHORN_TOKEN` | The token |
+| `SHOEHORN_TOKEN_FILE` | A file that holds the token, instead of `SHOEHORN_TOKEN` |
+
+A token without `SHOEHORN_SERVER` is only used by `auth login`, and `SHOEHORN_SERVER` without a token is an error. `--profile` and `--config` go before the variables.
+
 ## Script-Friendly Output
 
 Any command can be piped to `jq` or used in scripts:

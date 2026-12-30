@@ -47,6 +47,9 @@ type Client struct {
 	logger     *zap.Logger
 }
 
+// BaseURL is the Shoehorn server this client calls.
+func (c *Client) BaseURL() string { return c.baseURL }
+
 // NewClient creates a new API client pointed at baseURL with a 30-second
 // HTTP timeout, TLS 1.2 minimum, and redirect protection that strips the
 // Authorization header on cross-origin redirects to prevent credential leaks (S1, S3).
@@ -215,7 +218,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body, result a
 	}
 
 	// Decode success response
-	if result != nil {
+	if result != nil && resp.StatusCode != http.StatusNoContent {
 		if err := json.Unmarshal(respBody, result); err != nil {
 			return fmt.Errorf("decode response: %w", err)
 		}
@@ -307,7 +310,16 @@ func (c *Client) Patch(ctx context.Context, path string, body, result any) error
 // ErrNotAuthenticated (wrapped) when no valid credentials are found in the
 // profile, prompting the caller to run "shoehorn auth login".
 // An optional *zap.Logger can be passed to enable debug HTTP logging.
+//
+// SHOEHORN_SERVER and a token in the environment go before the profile, and need no config file.
 func NewClientFromConfig(opts ...func(*Client)) (*Client, error) {
+	fromEnv, ok, err := config.CredentialsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		return newClientFor(fromEnv.Server, fromEnv.Token, opts), nil
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
@@ -317,15 +329,19 @@ func NewClientFromConfig(opts ...func(*Client)) (*Client, error) {
 		return nil, err
 	}
 	if !cfg.IsAuthenticated() {
-		return nil, fmt.Errorf("%w: profile %q in %s has no token. Run: shoehorn auth login --token <PAT>",
-			ErrNotAuthenticated, cfg.CurrentProfile, config.Path())
+		return nil, fmt.Errorf("%w: profile %q in %s has no token. Run shoehorn auth login, or set %s and %s",
+			ErrNotAuthenticated, cfg.CurrentProfile, config.Path(), config.EnvServer, config.EnvToken)
 	}
-	c := NewClient(profile.Server)
-	c.SetToken(profile.Auth.AccessToken)
+	return newClientFor(profile.Server, profile.Auth.AccessToken, opts), nil
+}
+
+func newClientFor(server, token string, opts []func(*Client)) *Client {
+	c := NewClient(server)
+	c.SetToken(token)
 	for _, opt := range opts {
 		opt(c)
 	}
-	return c, nil
+	return c
 }
 
 // WithLogger returns an option that sets the client's structured logger.

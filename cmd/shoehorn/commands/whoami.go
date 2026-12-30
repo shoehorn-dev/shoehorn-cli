@@ -45,23 +45,7 @@ func runWhoami(cmd *cobra.Command, args []string) error {
 		return ui.RenderYAML(me)
 	}
 
-	// Panel title carries context — which server and which auth kind —
-	// rather than mirroring a body field. Knowing "am I pointed at prod
-	// or staging" is the high-value question at a glance; the actual
-	// identity is in the rows below. Matches the pattern `gh auth status`
-	// uses ("Logged in to github.com as …").
-	title := "Signed in"
-	if cfg, err := config.Load(); err == nil {
-		if profile, perr := cfg.GetCurrentProfile(); perr == nil && profile != nil && profile.Server != "" {
-			authKind := "session"
-			if cfg.IsPATAuth() {
-				authKind = "PAT"
-			}
-			title = fmt.Sprintf("Signed in to %s (%s)", profile.Server, authKind)
-		}
-	}
-
-	panel := tui.RenderDetail(title, []tui.DetailSection{
+	panel := tui.RenderDetail(whoamiTitle(), []tui.DetailSection{
 		{
 			Fields: []tui.Field{
 				{Label: "Username", Value: me.Username},
@@ -74,4 +58,25 @@ func runWhoami(cmd *cobra.Command, args []string) error {
 
 	fmt.Println(panel)
 	return nil
+}
+
+// whoamiTitle says which server the command talked to and how it signed in, the way
+// `gh auth status` does: "am I pointed at prod or staging" is the question at a glance.
+func whoamiTitle() string {
+	if fromEnv, ok, _ := config.CredentialsFromEnv(); ok {
+		return fmt.Sprintf("Signed in to %s (%s)", fromEnv.Server, fromEnv.TokenVariable)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return "Signed in"
+	}
+	profile, err := cfg.GetCurrentProfile()
+	if err != nil || profile == nil || profile.Server == "" {
+		return "Signed in"
+	}
+	authKind := "session"
+	if cfg.IsPATAuth() {
+		authKind = "PAT"
+	}
+	return fmt.Sprintf("Signed in to %s (%s)", profile.Server, authKind)
 }

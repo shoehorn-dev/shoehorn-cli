@@ -161,8 +161,8 @@ func TestAddonSecretSet(t *testing.T) {
 		t.Fatalf("addon secret set: %v", err)
 	}
 
-	if gotMethod != http.MethodPut || gotPath != "/api/v1/admin/addons/jira-sync/secrets" {
-		t.Errorf("request = %s %s, want PUT /api/v1/admin/addons/jira-sync/secrets", gotMethod, gotPath)
+	if gotMethod != http.MethodPut || gotPath != "/api/v1/marketplace/jira-sync/secrets" {
+		t.Errorf("request = %s %s, want PUT /api/v1/marketplace/jira-sync/secrets", gotMethod, gotPath)
 	}
 	if gotBody.Key != "jira_api_token" || gotBody.Value != "s3cret" {
 		t.Errorf("body = %+v, want key=jira_api_token value=s3cret", gotBody)
@@ -171,7 +171,7 @@ func TestAddonSecretSet(t *testing.T) {
 
 func TestAddonSecretList(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/admin/addons/jira-sync/secrets" {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/marketplace/jira-sync/secrets" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -206,9 +206,12 @@ func TestAddonReload(t *testing.T) {
 	defer server.Close()
 	useTestProfile(t, server.URL)
 
+	// The reload is a 200 with one addon that didn't load: both are printed, and the command fails
+	// so that a script notices (API-2).
 	printed := captureStdout(t, func() {
-		if _, err := runRoot(t, "addon", "reload"); err != nil {
-			t.Fatalf("addon reload: %v", err)
+		_, err := runRoot(t, "addon", "reload")
+		if err == nil || !strings.Contains(err.Error(), "1 of 2 addons didn't load: other-addon") {
+			t.Fatalf("addon reload: %v, want it to fail and name the addon that didn't load", err)
 		}
 	})
 
@@ -237,7 +240,7 @@ func TestAddonSecretDelete(t *testing.T) {
 		t.Fatalf("addon secret delete: %v", err)
 	}
 
-	if gotMethod != http.MethodDelete || gotPath != "/api/v1/admin/addons/jira-sync/secrets/jira_api_token" {
-		t.Errorf("request = %s %s, want DELETE /api/v1/admin/addons/jira-sync/secrets/jira_api_token", gotMethod, gotPath)
+	if gotMethod != http.MethodDelete || gotPath != "/api/v1/marketplace/jira-sync/secrets/jira_api_token" {
+		t.Errorf("request = %s %s, want DELETE /api/v1/marketplace/jira-sync/secrets/jira_api_token", gotMethod, gotPath)
 	}
 }

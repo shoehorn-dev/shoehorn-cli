@@ -2,11 +2,15 @@ package commands
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shoehorn-dev/shoehorn-cli/pkg/config"
 )
 
 // TestNormalizeServerURL tests URL normalization with table-driven tests.
@@ -27,34 +31,9 @@ func TestNormalizeServerURL_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := NormalizeServerURL(tt.input)
+			got := config.NormalizeServerURL(tt.input)
 			if got != tt.want {
-				t.Errorf("NormalizeServerURL(%q) = %q, want %q", tt.input, got, tt.want)
-			}
-		})
-	}
-}
-
-// TestHasScheme tests scheme detection.
-func TestHasScheme_TableDriven(t *testing.T) {
-	tests := []struct {
-		input string
-		want  bool
-	}{
-		{"http://localhost", true},
-		{"https://api.example.com", true},
-		{"api.example.com", false},
-		{"ftp://other", false},
-		{"", false},
-		{"http://", true},
-		{"h", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			got := hasScheme(tt.input)
-			if got != tt.want {
-				t.Errorf("hasScheme(%q) = %v, want %v", tt.input, got, tt.want)
+				t.Errorf("config.NormalizeServerURL(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}
@@ -283,7 +262,7 @@ func TestResolveToken_TokenFileIsDirectory(t *testing.T) {
 // TestResolveToken_TokenFileTooLarge verifies that oversized token files are rejected.
 func TestResolveToken_TokenFileTooLarge(t *testing.T) {
 	tmpFile := filepath.Join(t.TempDir(), "token")
-	data := make([]byte, maxTokenFileSize+1)
+	data := make([]byte, 64<<10+1)
 	for i := range data {
 		data[i] = 'x'
 	}
@@ -321,9 +300,9 @@ func TestValidateServerSecurity_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateServerSecurity(tt.url)
+			err := config.CheckServerURL(tt.url)
 			if (err != nil) != tt.wantErr {
-				t.Errorf("validateServerSecurity(%q) error = %v, wantErr %v", tt.url, err, tt.wantErr)
+				t.Errorf("config.CheckServerURL(%q) error = %v, wantErr %v", tt.url, err, tt.wantErr)
 			}
 		})
 	}
@@ -336,5 +315,34 @@ func TestRunLoginWithPAT_ErrorReturnsNonNil(t *testing.T) {
 	err := runLoginWithPAT(context.Background(), "http://127.0.0.1:1", "fake-token")
 	if err == nil {
 		t.Error("runLoginWithPAT with unreachable server returned nil error; want non-nil for correct exit code")
+	}
+}
+
+// With SHOEHORN_SERVER and a token set there is nothing to log in to: status asks that server
+// with that token, and never prints it.
+func TestStatus_FromTheEnvironment(t *testing.T) {
+	var sent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"authenticated":true}`))
+	}))
+	defer srv.Close()
+	t.Setenv(config.EnvConfigPath, filepath.Join(t.TempDir(), "none.yaml"))
+	t.Setenv(config.EnvServer, srv.URL)
+	t.Setenv(config.EnvToken, "shp_from_env")
+	t.Setenv(config.EnvTokenFile, "")
+
+	out := captureStdout(t, func() {
+		statusCmd.SetContext(context.Background())
+		if err := runStatus(statusCmd, nil); err != nil {
+			t.Error(err)
+		}
+	})
+	if sent != "Bearer shp_from_env" || !strings.Contains(out, srv.URL) || !strings.Contains(out, "Token verified") {
+		t.Errorf("sent %q, printed %q", sent, out)
+	}
+	if strings.Contains(out, "shp_from_env") {
+		t.Errorf("the token was printed: %q", out)
 	}
 }

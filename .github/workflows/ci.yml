@@ -53,8 +53,10 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # Shuffled: the command tests share one cobra tree, and an order they happen to pass in
+      # hides a flag that one test leaves set for the next.
       - name: Test
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 -shuffle=on ./...
 
       - name: Build (linux/amd64)
         run: go build -o shoehorn ./cmd/shoehorn

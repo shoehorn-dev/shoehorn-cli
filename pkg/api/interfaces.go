@@ -45,8 +45,14 @@ type AddonClient interface {
 	GetAddonLogs(ctx context.Context, slug string, limit int) ([]*AddonLogEntry, error)
 	InstallAddon(ctx context.Context, slug string) (*Addon, error)
 	UninstallAddon(ctx context.Context, slug string) error
-	EnableAddon(ctx context.Context, slug string) error
+	EnableAddon(ctx context.Context, slug string) (*AddonLoad, error)
+	SyncAddon(ctx context.Context, slug string) (*AddonSync, error)
+	ListAddonRuns(ctx context.Context, slug string, limit int) ([]AddonRun, error)
+	ListItemChanges(ctx context.Context, slug string, limit int) ([]ItemChange, bool, error)
 	DisableAddon(ctx context.Context, slug string) error
+	RetireItem(ctx context.Context, slug string) (*ItemState, error)
+	RestoreItem(ctx context.Context, slug string) (*ItemState, error)
+	ListRetiredItems(ctx context.Context, kind string) ([]*MarketplaceItem, error)
 	ListMarketplaceItems(ctx context.Context, kind string) ([]*MarketplaceItem, error)
 	PublishAddonManifest(ctx context.Context, manifest map[string]any) (*PublishResult, error)
 	UploadAddonBundle(ctx context.Context, slug string, bundles map[string][]byte) (*BundleUploadResult, error)

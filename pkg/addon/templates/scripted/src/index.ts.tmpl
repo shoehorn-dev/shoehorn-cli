@@ -1,0 +1,24 @@
+/**
+ * {{.DisplayName}}: a Shoehorn addon.
+ *
+ * Shoehorn calls the functions this file exports: handleRoute for requests to
+ * /api/v1/addons/{{.Name}}/..., and sync on the schedule in manifest.json.
+ *
+ * `ctx` is Shoehorn's API inside the sandbox. Its calls are synchronous, and each one works only
+ * when manifest.json allows it. The types come from the SDK, so your editor shows what every call
+ * returns, what it throws and which limits apply.
+ */
+import type { RouteRequest, RouteResponse, SyncResult } from '{{.SDKPackage}}/backend';
+
+export function handleRoute(request: RouteRequest): RouteResponse {
+  if (request.method === 'GET' && request.path === '/ping') {
+    return { status: 200, body: { message: 'pong', addon: ctx.addon.id } };
+  }
+  return { status: 404, body: { error: 'not found' } };
+}
+
+export function sync(): SyncResult {
+  const catalog = ctx.entities.list({ limit: 1 });
+  ctx.log.info('sync ran', { entitiesInCatalog: catalog.total });
+  return { success: true, itemsSynced: 0, message: 'Nothing to sync yet' };
+}
