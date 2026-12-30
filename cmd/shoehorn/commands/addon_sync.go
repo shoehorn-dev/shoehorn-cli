@@ -79,6 +79,14 @@ func runAddonSync(cmd *cobra.Command, args []string) error {
 		}
 		return fmt.Errorf("sync of %q failed%s: %s", slug, how, strings.TrimSpace(addonLine(said)))
 	}
+	if sync.Outcome != api.AddonRunOK {
+		cmd.SilenceUsage = true
+		if sync.Outcome == "" {
+			return fmt.Errorf("the sync of %q%s has no outcome. See its runs with: shoehorn addon runs %s", slug, runName(sync.ID), slug)
+		}
+		return fmt.Errorf("the sync of %q%s ended as %q, which this CLI doesn't know. Update the CLI, or see its runs with: shoehorn addon runs %s",
+			slug, runName(sync.ID), addonLine(sync.Outcome), slug)
+	}
 	return nil
 }
 
@@ -95,7 +103,8 @@ const maxAddonRuns = 50
 
 // waitForSync returns sync when it has ended. One that is still running is waited for: Shoehorn
 // named its run, and the run is in the addon's list when the sync has ended. A sync that isn't
-// listed after syncPollFor comes back as it is, still running.
+// listed after syncPollFor comes back as it is, still running. One listed with an outcome this CLI
+// doesn't know may not have ended: it is waited for too, and then comes back as it was listed.
 //
 // A poll that fails for a reason that passes is asked again until the time is up: the sync goes
 // on whatever happens to the listing, and an API that restarts in the middle is back within the
@@ -113,6 +122,7 @@ func waitForSync(ctx context.Context, slug string, sync *api.AddonSync, runs fun
 	tick := time.NewTicker(syncPollEvery)
 	defer tick.Stop()
 	var lastErr error
+	seen := sync
 	for {
 		listed, err := runs(ctx)
 		switch {
@@ -126,8 +136,12 @@ func waitForSync(ctx context.Context, slug string, sync *api.AddonSync, runs fun
 			lastErr = err
 		}
 		for _, run := range listed {
-			if run.ID == sync.ID {
-				return &api.AddonSync{AddonRun: run}, nil
+			if run.ID != sync.ID {
+				continue
+			}
+			seen = &api.AddonSync{AddonRun: run}
+			if run.Outcome == api.AddonRunOK || run.Outcome == api.AddonRunFailed {
+				return seen, nil
 			}
 		}
 		select {
@@ -135,7 +149,7 @@ func waitForSync(ctx context.Context, slug string, sync *api.AddonSync, runs fun
 			if lastErr != nil {
 				return nil, unread(lastErr)
 			}
-			return sync, nil
+			return seen, nil
 		case <-tick.C:
 		}
 	}
@@ -161,7 +175,7 @@ func runName(id string) string {
 
 func printAddonSync(cmd *cobra.Command, slug string, sync *api.AddonSync) {
 	out := cmd.OutOrStdout()
-	if sync.Outcome != api.AddonRunFailed {
+	if sync.Outcome == api.AddonRunOK {
 		_, _ = fmt.Fprintf(out, "Addon %q synced in %s.\n", slug, runDuration(sync.DurationMs))
 		if sync.ItemsSynced != nil {
 			_, _ = fmt.Fprintf(out, "  Items: %d\n", *sync.ItemsSynced)

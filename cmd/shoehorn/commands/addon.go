@@ -111,7 +111,9 @@ func runAddonList(cmd *cobra.Command, _ []string) error {
 // or a dash when nothing has synced or the server doesn't say.
 func lastSyncText(syncStatus, reason, code string, items *int64) string {
 	switch syncStatus {
-	case "ok":
+	case "", "pending":
+		return "-"
+	case api.AddonRunOK:
 		if items == nil {
 			return "ok"
 		}
@@ -125,7 +127,7 @@ func lastSyncText(syncStatus, reason, code string, items *int64) string {
 		}
 		return "failed"
 	}
-	return "-"
+	return addonLine(syncStatus)
 }
 
 // errAddonNotInstalled is the status of an addon nobody installed. The status route answers such
@@ -161,6 +163,9 @@ func addStoredFacts(ctx context.Context, client *api.Client, slug string, status
 	}
 	if status.LastSyncAt == "" {
 		status.LastSyncAt = inst.LastSyncAt
+	}
+	if status.LastSuccessAt == "" {
+		status.LastSuccessAt = inst.LastSuccessAt
 	}
 	return nil
 }
@@ -278,6 +283,9 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 			lastSync += ", " + how
 		}
 		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Last Sync", Value: lastSync})
+	}
+	if status.LastSuccessAt != "" && status.SyncStatus != api.AddonRunOK {
+		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Last OK Sync", Value: addonLine(status.LastSuccessAt)})
 	}
 	if status.LastError != "" {
 		sections[0].Fields = append(sections[0].Fields,

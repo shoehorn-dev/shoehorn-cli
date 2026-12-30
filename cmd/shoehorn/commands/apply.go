@@ -71,6 +71,7 @@ func runApply(cmd *cobra.Command, _ []string) error {
 		Name      string
 		Action    string // "created" or "updated"
 		Err       error
+		Team      *api.ManifestTeam `json:",omitempty" yaml:",omitempty"`
 	}
 
 	var results []applyResult
@@ -90,26 +91,29 @@ func runApply(cmd *cobra.Command, _ []string) error {
 
 		var action string
 		var applyErr error
+		var resp *api.ManifestEntityResponse
 
 		if exists {
 			action = "updated"
-			_, applyErr = client.UpdateEntityFromManifest(ctx, r.ServiceID, r.RawYAML)
+			resp, applyErr = client.UpdateEntityFromManifest(ctx, r.ServiceID, r.RawYAML)
 		} else {
 			action = "created"
-			_, applyErr = client.CreateEntityFromManifest(ctx, r.RawYAML)
+			resp, applyErr = client.CreateEntityFromManifest(ctx, r.RawYAML)
 		}
 
-		results = append(results, applyResult{
-			ServiceID: r.ServiceID,
-			Name:      r.Name,
-			Action:    action,
-			Err:       applyErr,
-		})
+		result := applyResult{ServiceID: r.ServiceID, Name: r.Name, Action: action, Err: applyErr}
+		if applyErr == nil {
+			result.Team = resp.Team
+		}
+		results = append(results, result)
 
 		if applyErr != nil {
 			fmt.Fprintf(os.Stderr, "  [%d/%d] %s %s: %v\n", i+1, len(resources), action, r.ServiceID, applyErr)
 		} else {
 			fmt.Fprintf(os.Stderr, "  [%d/%d] %s %s\n", i+1, len(resources), action, r.ServiceID)
+			if why := result.Team.Skipped(); why != "" {
+				fmt.Fprintf(os.Stderr, "        the team wasn't changed: %s\n", why)
+			}
 		}
 	}
 

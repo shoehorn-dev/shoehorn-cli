@@ -64,6 +64,35 @@ func TestAddonStatus_ShowsTheStoredStatusAndTheLastSync(t *testing.T) {
 	}
 }
 
+// An addon that fails says since when: the last sync that was ok. One whose newest sync was ok has
+// said that already.
+func TestAddonStatus_SaysWhenASyncLastSucceeded(t *testing.T) {
+	const good = "2026-12-25T09:00:00Z"
+	for _, tc := range []struct {
+		name, status, installed string
+		want                    bool
+	}{
+		{"it fails", `"syncStatus":"failed","lastSyncAt":"2026-12-26T17:18:34Z","lastSuccessAt":"` + good + `"`, ``, true},
+		{"only the installation says", `"syncStatus":"failed","lastSyncAt":"2026-12-26T17:18:34Z"`, `,"lastSuccessAt":"` + good + `"`, true},
+		{"it is ok", `"syncStatus":"ok","lastSyncAt":"` + good + `","lastSuccessAt":"` + good + `"`, ``, false},
+		{"it never was", `"syncStatus":"failed","lastSyncAt":"2026-12-26T17:18:34Z"`, ``, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			addonRoutes(t, map[string]route{
+				statusPath:    {200, `{"slug":"jira-sync","status":"ready","addonStatus":"running","enabled":true,` + tc.status + `}`},
+				installedPath: {200, `{"itemSlug":"jira-sync","itemKind":"addon","itemVersion":"1.0.1","enabled":true` + tc.installed + `}`},
+			})
+			out, err := runAddonCommand(t, "status", "jira-sync", "--no-interactive")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(out, "Last OK Sync"); got != tc.want || got && !strings.Contains(out, good) {
+				t.Errorf("printed %q, want the last ok sync: %v", out, tc.want)
+			}
+		})
+	}
+}
+
 func TestAddonStatus_AnOkSyncSaysItsItems(t *testing.T) {
 	addonRoutes(t, map[string]route{
 		statusPath:    {200, `{"slug":"jira-sync","status":"ready","addonStatus":"running","enabled":true,"syncStatus":"ok","lastSyncAt":"2026-12-26T17:19:30Z"}`},
@@ -209,6 +238,7 @@ func TestLastSyncText(t *testing.T) {
 		{"failed", "threw", "UPSTREAM", nil, "failed (threw, UPSTREAM)"},
 		{"failed", "", "UPSTREAM", nil, "failed (UPSTREAM)"},
 		{"failed", "threw", "", n(3), "failed (threw)"},
+		{"partial", "", "", n(3), "partial"}, // from a later Shoehorn
 	} {
 		if got := lastSyncText(tc.status, tc.reason, tc.code, tc.items); got != tc.want {
 			t.Errorf("lastSyncText(%q, %q, %q, %v) = %q, want %q", tc.status, tc.reason, tc.code, tc.items, got, tc.want)

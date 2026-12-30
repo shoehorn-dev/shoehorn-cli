@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/api"
 )
@@ -92,6 +94,9 @@ func TestAddonSync(t *testing.T) {
 			nil, `sync of "jira-sync" failed (threw, UPSTREAM): Error: no answer`},
 		{"failed by running out of time", 200, `{"id":"r1","outcome":"failed","durationMs":30000,"error":"execution timeout of 30s","reason":"timed_out"}`,
 			nil, `sync of "jira-sync" failed (timed_out): execution timeout of 30s`},
+		// A later Shoehorn can answer an outcome this CLI has never heard of. A pipeline doesn't go on.
+		{"an outcome nobody knows", 200, `{"id":"r1","outcome":"partial","durationMs":40}`, nil, `the sync of "jira-sync" (run r1) ended as "partial", which this CLI doesn't know`},
+		{"no outcome", 200, `{"id":"r1","durationMs":40}`, nil, `the sync of "jira-sync" (run r1) has no outcome`},
 		// A 202 that doesn't name its run can't be waited for, and isn't a sync that went well.
 		{"still running, and the run isn't named", 202, `{"running":true}`, nil, `the sync of "jira-sync" has no outcome yet: it is still going, or Shoehorn went down while it ran. See its runs with: shoehorn addon runs jira-sync`},
 		{"refused", 409, `{"error":{"code":"ADDON_SWITCHED_OFF","message":"This addon is switched off."}}`, nil, "This addon is switched off."},
@@ -117,6 +122,34 @@ func TestAddonSync(t *testing.T) {
 				t.Errorf("%d calls, want one", *calls)
 			}
 		})
+	}
+}
+
+// A later Shoehorn can list a run before it has ended. That one isn't the answer yet.
+func TestWaitForSync_WaitsForAnOutcomeItKnows(t *testing.T) {
+	fastSyncWait(t, time.Millisecond, 5*time.Second)
+	outcomes := []string{"running", "", "ok"}
+	polls := 0
+	runs := func(context.Context) ([]api.AddonRun, error) {
+		outcome := outcomes[min(polls, len(outcomes)-1)]
+		polls++
+		return []api.AddonRun{{ID: "r1", Outcome: outcome}}, nil
+	}
+	got, err := waitForSync(context.Background(), "jira-sync", &api.AddonSync{AddonRun: api.AddonRun{ID: "r1"}, Running: true}, runs)
+	if err != nil || got.Outcome != "ok" || polls != 3 {
+		t.Fatalf("waitForSync = %+v, %v after %d polls, want ok after 3", got, err, polls)
+	}
+}
+
+// One that never gets an outcome this CLI knows comes back as it was listed.
+func TestWaitForSync_GivesTheOutcomeItDoesNotKnow(t *testing.T) {
+	fastSyncWait(t, time.Millisecond, 30*time.Millisecond)
+	runs := func(context.Context) ([]api.AddonRun, error) {
+		return []api.AddonRun{{ID: "r1", Outcome: "partial"}}, nil
+	}
+	got, err := waitForSync(context.Background(), "jira-sync", &api.AddonSync{AddonRun: api.AddonRun{ID: "r1"}, Running: true}, runs)
+	if err != nil || got.Running || got.Outcome != "partial" {
+		t.Fatalf("waitForSync = %+v, %v, want the run as it was listed", got, err)
 	}
 }
 

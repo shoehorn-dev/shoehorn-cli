@@ -17,17 +17,19 @@ import (
 
 // Addon represents an installed addon (from marketplace installations).
 type Addon struct {
-	ID          string `json:"id" yaml:"id"`
-	Slug        string `json:"itemSlug" yaml:"itemSlug"`
-	Kind        string `json:"itemKind" yaml:"itemKind"`
-	Version     string `json:"itemVersion" yaml:"itemVersion"`
-	Enabled     bool   `json:"enabled" yaml:"enabled"`
-	SyncStatus  string `json:"syncStatus,omitempty" yaml:"syncStatus,omitempty"`
-	LastSyncAt  string `json:"lastSyncAt,omitempty" yaml:"lastSyncAt,omitempty"`
-	LastError   string `json:"lastError,omitempty" yaml:"lastError,omitempty"`
-	InstalledBy string `json:"installedBy,omitempty" yaml:"installedBy,omitempty"`
-	CreatedAt   string `json:"createdAt" yaml:"createdAt"`
-	UpdatedAt   string `json:"updatedAt" yaml:"updatedAt"`
+	ID         string `json:"id" yaml:"id"`
+	Slug       string `json:"itemSlug" yaml:"itemSlug"`
+	Kind       string `json:"itemKind" yaml:"itemKind"`
+	Version    string `json:"itemVersion" yaml:"itemVersion"`
+	Enabled    bool   `json:"enabled" yaml:"enabled"`
+	SyncStatus string `json:"syncStatus,omitempty" yaml:"syncStatus,omitempty"`
+	LastSyncAt string `json:"lastSyncAt,omitempty" yaml:"lastSyncAt,omitempty"`
+	// LastSuccessAt is the newest sync that was ok (Shoehorn 0.8.0 and later).
+	LastSuccessAt string `json:"lastSuccessAt,omitempty" yaml:"lastSuccessAt,omitempty"`
+	LastError     string `json:"lastError,omitempty" yaml:"lastError,omitempty"`
+	InstalledBy   string `json:"installedBy,omitempty" yaml:"installedBy,omitempty"`
+	CreatedAt     string `json:"createdAt" yaml:"createdAt"`
+	UpdatedAt     string `json:"updatedAt" yaml:"updatedAt"`
 
 	// Addon runtime fields
 	AddonStatus string `json:"addonStatus,omitempty" yaml:"addonStatus,omitempty"`
@@ -79,8 +81,12 @@ type AddonSync struct {
 	Running  bool `json:"running,omitempty" yaml:"running,omitempty"`
 }
 
-// AddonRunFailed is the outcome of a sync that failed.
-const AddonRunFailed = "failed"
+// The outcomes of a sync that this CLI knows. A later Shoehorn can have more: only AddonRunOK is a
+// success.
+const (
+	AddonRunOK     = "ok"
+	AddonRunFailed = "failed"
+)
 
 // AddonStatus represents the runtime status of an addon.
 type AddonStatus struct {
@@ -88,10 +94,12 @@ type AddonStatus struct {
 	Status     string `json:"status" yaml:"status"`
 	Enabled    bool   `json:"enabled" yaml:"enabled"`
 	LastSyncAt string `json:"lastSyncAt,omitempty" yaml:"lastSyncAt,omitempty"`
-	LastError  string `json:"lastError,omitempty" yaml:"lastError,omitempty"`
-	ExecCount  int    `json:"execCount,omitempty" yaml:"execCount,omitempty"`
-	ErrorCount int    `json:"errorCount,omitempty" yaml:"errorCount,omitempty"`
-	VMMemory   int64  `json:"vmMemoryBytes,omitempty" yaml:"vmMemoryBytes,omitempty"`
+	// LastSuccessAt is the newest sync that was ok (Shoehorn 0.8.0 and later).
+	LastSuccessAt string `json:"lastSuccessAt,omitempty" yaml:"lastSuccessAt,omitempty"`
+	LastError     string `json:"lastError,omitempty" yaml:"lastError,omitempty"`
+	ExecCount     int    `json:"execCount,omitempty" yaml:"execCount,omitempty"`
+	ErrorCount    int    `json:"errorCount,omitempty" yaml:"errorCount,omitempty"`
+	VMMemory      int64  `json:"vmMemoryBytes,omitempty" yaml:"vmMemoryBytes,omitempty"`
 
 	// From Shoehorn 0.8.0.
 	SyncStatus        string `json:"syncStatus,omitempty" yaml:"syncStatus,omitempty"`
