@@ -169,6 +169,9 @@ type MarketplaceItem struct {
 	Status      string `json:"status" yaml:"status"`
 	Verified    bool   `json:"verified" yaml:"verified"`
 	Featured    bool   `json:"featured" yaml:"featured"`
+	// Permissions is what an addon may do once it is installed. Only GetMarketplaceItem has it, from
+	// Shoehorn 0.8.0 on.
+	Permissions []string `json:"permissions,omitempty" yaml:"permissions,omitempty"`
 }
 
 // ─── API Methods ──────────────────────────────────────────────────────────────
@@ -279,6 +282,7 @@ type ItemChange struct {
 	SecretKey          string   `json:"secretKey,omitempty" yaml:"secretKey,omitempty"`
 	SecretsRemoved     int64    `json:"secretsRemoved,omitempty" yaml:"secretsRemoved,omitempty"`
 	EntitiesRemoved    int      `json:"entitiesRemoved,omitempty" yaml:"entitiesRemoved,omitempty"`
+	DocumentsRemoved   int64    `json:"documentsRemoved,omitempty" yaml:"documentsRemoved,omitempty"`
 }
 
 // ListItemChanges returns who changed a marketplace item, newest first, and whether there are
@@ -398,6 +402,15 @@ func (c *Client) ListRetiredItems(ctx context.Context, kind string) ([]*Marketpl
 		}
 	}
 	return items, nil
+}
+
+// GetMarketplaceItem returns one item of the marketplace.
+func (c *Client) GetMarketplaceItem(ctx context.Context, slug string) (*MarketplaceItem, error) {
+	var item MarketplaceItem
+	if err := c.Get(ctx, "/api/v1/marketplace/"+url.PathEscape(slug), &item); err != nil {
+		return nil, fmt.Errorf("get marketplace item: %w", err)
+	}
+	return &item, nil
 }
 
 // ListMarketplaceItems lists available marketplace items (for browsing before install).

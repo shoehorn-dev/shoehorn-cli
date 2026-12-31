@@ -22,6 +22,12 @@ func addonServer(t *testing.T, method, path string, status int, body string) *in
 	t.Helper()
 	calls := new(int)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// An install asks first what the addon may do. A server before 0.8.0 doesn't say.
+		if path == "/api/v1/marketplace/install" && r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"kind":"addon"}`)
+			return
+		}
 		if r.Method != method || r.URL.RequestURI() != path {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.RequestURI())
 		}

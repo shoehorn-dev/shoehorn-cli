@@ -35,7 +35,7 @@ func uninstallServer(t *testing.T, calls *int) *httptest.Server {
 	return server
 }
 
-// Uninstalling deletes the addon's secrets and the catalog entities it wrote (platform W2.3),
+// Uninstalling deletes the addon's secrets and the entities and documents it wrote (platform W2.3),
 // so the CLI asks first, like its other deletes, and --yes skips the question.
 func TestAddonUninstall_AsksFirst(t *testing.T) {
 	cases := []struct {

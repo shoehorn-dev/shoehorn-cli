@@ -380,6 +380,30 @@ func TestAddonPublish_OversizedBundleSendsNothing(t *testing.T) {
 	}
 }
 
+// A first publish installs the addon and asks nothing, so it says what the addon may do.
+func TestPrintPublishResult_Permissions(t *testing.T) {
+	const docs = "    - docs:write (write documents that everyone who can sign in can read)\n    - entities:read\n"
+	for name, tc := range map[string]struct {
+		created bool
+		added   []string
+		want    string
+	}{
+		"a new addon":               {true, []string{"docs:write", "entities:read"}, "  It may use:\n" + docs},
+		"an update":                 {false, []string{"docs:write", "entities:read"}, "  New permissions:\n" + docs},
+		"a new one, asking nothing": {true, []string{}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			printPublishResult(&out, &api.AddonPublishResult{Slug: "wiki", Name: "Wiki", Version: "1.0.0", Created: tc.created, AddedPermissions: tc.added, Loaded: true})
+			_, after, _ := strings.Cut(out.String(), "  Name: Wiki\n")
+			got, _, _ := strings.Cut(after, "  Running this version.")
+			if got != tc.want {
+				t.Errorf("printed %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // An addon that asks for more than the install allows is published and runs with less (W3.6).
 func TestPrintPublishResult_LimitsLowered(t *testing.T) {
 	var out bytes.Buffer

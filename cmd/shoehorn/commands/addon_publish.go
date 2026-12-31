@@ -24,7 +24,7 @@ var (
 )
 
 // publishPromptInput is where addon publish reads a yes or no when a new version adds
-// permissions. Nil means there is nobody to ask: no terminal, or --no-interactive. Tests
+// permissions, and addon install before it installs. Nil means there is nobody to ask: no terminal, or --no-interactive. Tests
 // replace it.
 var publishPromptInput = func() io.Reader {
 	if NoInteractive() || !term.IsTerminal(int(os.Stdin.Fd())) {
@@ -189,12 +189,24 @@ func confirmAddedPermissions(w io.Writer, added []string) (bool, error) {
 	if _, err := fmt.Fprintln(w, "This version asks for permissions the published one doesn't have:"); err != nil {
 		return false, fmt.Errorf("write prompt: %w", err)
 	}
-	for _, p := range shown {
-		if _, err := fmt.Fprintf(w, "  - %s\n", p); err != nil {
+	for _, line := range permissionLines(added) {
+		if _, err := fmt.Fprintln(w, line); err != nil {
 			return false, fmt.Errorf("write prompt: %w", err)
 		}
 	}
 	return tui.Confirm("Publish it with these permissions?", false, reader)
+}
+
+// permissionLines lists permissions, one a line, and says what the name of one doesn't.
+func permissionLines(permissions []string) []string {
+	lines := make([]string, len(permissions))
+	for i, p := range permissions {
+		lines[i] = "  - " + addonLine(p)
+		if p == "docs:write" {
+			lines[i] += " (write documents that everyone who can sign in can read)"
+		}
+	}
+	return lines
 }
 
 // acceptValue is what --accept-permissions reads back as permissions. The flag splits on commas, so
@@ -216,8 +228,15 @@ func printPublishResult(w io.Writer, res *api.AddonPublishResult) {
 		fmt.Sprintf("Addon %q %s (version %s).", res.Slug, action, res.Version),
 		"  Name: " + addonLine(res.Name),
 	}
-	if !res.Created && len(res.AddedPermissions) > 0 {
-		lines = append(lines, "  New permissions: "+addonLine(strings.Join(res.AddedPermissions, ", ")))
+	if len(res.AddedPermissions) > 0 {
+		heading := "  New permissions:"
+		if res.Created {
+			heading = "  It may use:"
+		}
+		lines = append(lines, heading)
+		for _, line := range permissionLines(res.AddedPermissions) {
+			lines = append(lines, "  "+line)
+		}
 	}
 	if res.Created && res.Installed {
 		lines = append(lines, "  Installed for your tenant.")

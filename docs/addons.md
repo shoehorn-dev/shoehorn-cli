@@ -29,7 +29,9 @@ shoehorn addon install my-addon
 shoehorn addon uninstall my-addon
 ```
 
-From Shoehorn 0.8.0, uninstalling deletes the addon's secrets and the catalog entities it wrote. Installing it again and letting it sync writes the entities back. The CLI asks before it uninstalls; without a terminal, as in CI, pass `--yes`.
+From Shoehorn 0.8.0, `addon install` lists what the addon may do, such as the hosts it can call, and asks before it installs. `--yes` skips the question. Without a terminal, as in CI, it prints the list and installs.
+
+From Shoehorn 0.8.0, uninstalling deletes the addon's secrets and the catalog entities and documents it wrote. Installing it again and letting it sync writes them back. The CLI asks before it uninstalls; without a terminal, as in CI, pass `--yes`.
 
 ## `addon enable` / `addon disable`
 
@@ -180,6 +182,8 @@ shoehorn addon publish --accept-permissions 'entities:write,https://api.example.
 ```
 
 Keep that list in your pipeline: a later version that asks for more fails there until someone adds the new permission to it.
+
+A first publish doesn't ask. It installs the addon and lists what the addon may do.
 
 If the manifest asks for higher limits than this Shoehorn allows, the addon is published and runs with the lower ones. The CLI lists them.
 
