@@ -43,8 +43,8 @@ type Addon struct {
 	WebhookPath string `json:"webhookPath,omitempty" yaml:"webhookPath,omitempty"`
 
 	// What an addon is called, when it syncs and how its last sync ended (Shoehorn 0.8.0 and
-	// later). LastSyncReason is threw, timed_out, crashed or reported; LastSyncErrorCode the kind
-	// of the error it threw.
+	// later). LastSyncReason is one of the words of AddonRun.Reason; LastSyncErrorCode the kind of
+	// the error it threw.
 	Name              string `json:"name,omitempty" yaml:"name,omitempty"`
 	Schedule          string `json:"schedule,omitempty" yaml:"schedule,omitempty"`
 	LastSyncReason    string `json:"lastSyncReason,omitempty" yaml:"lastSyncReason,omitempty"`
@@ -69,8 +69,9 @@ type AddonRun struct {
 	ItemsSynced *int64 `json:"itemsSynced,omitempty" yaml:"itemsSynced,omitempty"`
 	Message     string `json:"message,omitempty" yaml:"message,omitempty"`
 	Error       string `json:"error,omitempty" yaml:"error,omitempty"`
-	// Reason is how a failed run failed: threw, timed_out, crashed or reported. ErrorCode is the
-	// kind of the error it threw (UPSTREAM, PERMISSION_DENIED, ...). Shoehorn 0.8.0 and later.
+	// Reason is how a failed run failed: threw, timed_out, crashed or reported, or, when it wasn't
+	// the addon's doing, stopped, lost, no_room or internal. ErrorCode is the kind of the error it
+	// threw (UPSTREAM, PERMISSION_DENIED, ...). Shoehorn 0.8.0 and later.
 	Reason    string `json:"reason,omitempty" yaml:"reason,omitempty"`
 	ErrorCode string `json:"errorCode,omitempty" yaml:"errorCode,omitempty"`
 }
@@ -84,9 +85,14 @@ type AddonSync struct {
 // The outcomes of a sync that this CLI knows. A later Shoehorn can have more: only AddonRunOK is a
 // success.
 const (
-	AddonRunOK     = "ok"
-	AddonRunFailed = "failed"
+	AddonRunOK      = "ok"
+	AddonRunFailed  = "failed"
+	AddonRunRunning = "running"
 )
+
+// AddonRunLost is the reason of a run that was cut off when Shoehorn went down. Nobody knows when it
+// ended, so its DurationMs says nothing.
+const AddonRunLost = "lost"
 
 // AddonStatus represents the runtime status of an addon.
 type AddonStatus struct {

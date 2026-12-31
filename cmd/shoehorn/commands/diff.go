@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -51,14 +52,13 @@ func runDiff(cmd *cobra.Command, _ []string) error {
 	mode := ui.DetectMode(interactive, noInteractive, outputFormat)
 
 	// Collect and parse manifests (reuse apply's file collection logic)
-	resources, err := collectResources(diffFile)
+	resources, skipped, err := collectResources(diffFile)
 	if err != nil {
 		return err
 	}
 
 	if len(resources) == 0 {
-		fmt.Println("No resources found in manifest(s)")
-		return nil
+		return renderNothing(mode, diffFile, skipped)
 	}
 
 	// Compare each resource against remote state
@@ -152,14 +152,60 @@ func diffChanges(r manifest.Resource, remote *api.EntityDetail) []string {
 	return changes
 }
 
-// collectResources reads and parses manifest files from a path (file, directory, or stdin).
-func collectResources(path string) ([]manifest.Resource, error) {
+// renderNothing ends apply and diff when there is no manifest: a script gets an empty list. It fails
+// when there was something else in the files, because someone meant to apply that.
+func renderNothing(mode ui.OutputMode, path string, skipped int) error {
+	var err error
+	if skipped > 0 {
+		err = fmt.Errorf("no manifest in %s", pathName(path))
+	}
+	switch {
+	case mode == ui.ModeJSON:
+		return errors.Join(ui.RenderJSON([]struct{}{}), err)
+	case mode == ui.ModeYAML:
+		return errors.Join(ui.RenderYAML([]struct{}{}), err)
+	case err == nil:
+		fmt.Println("No resources found in manifest(s)")
+	}
+	return err
+}
+
+func pathName(path string) string {
 	if path == "-" {
-		content, err := manifest.ReadFile("-")
+		return "stdin"
+	}
+	return path
+}
+
+// collectResources reads and parses manifest files from a path (file, directory, or stdin). Documents
+// that aren't manifests are skipped: it counts them, and names each on stderr.
+func collectResources(path string) (resources []manifest.Resource, skipped int, err error) {
+	files, err := manifestFiles(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, f := range files {
+		content, err := manifest.ReadFile(f)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		return manifest.Parse(strings.NewReader(content))
+		parsed, others, err := manifest.Parse(strings.NewReader(content))
+		if err != nil {
+			return nil, 0, fmt.Errorf("%s: %w", pathName(f), err)
+		}
+		for _, doc := range others {
+			fmt.Fprintf(os.Stderr, "  skipped %s, document %d: it has no service, so it isn't a manifest\n", pathName(f), doc)
+		}
+		skipped += len(others)
+		resources = append(resources, parsed...)
+	}
+	return resources, skipped, nil
+}
+
+// manifestFiles are the files a path stands for: itself, or every YAML file in the directory.
+func manifestFiles(path string) ([]string, error) {
+	if path == "-" {
+		return []string{path}, nil
 	}
 
 	info, err := os.Stat(path)
@@ -167,38 +213,24 @@ func collectResources(path string) ([]manifest.Resource, error) {
 		return nil, fmt.Errorf("stat %s: %w", path, err)
 	}
 
+	if !info.IsDir() {
+		return []string{path}, nil
+	}
 	var files []string
-	if info.IsDir() {
-		err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if !d.IsDir() && (strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml")) {
-				files = append(files, p)
-			}
-			return nil
-		})
+	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil, fmt.Errorf("walk directory: %w", err)
+			return err
 		}
-		if len(files) == 0 {
-			return nil, fmt.Errorf("no .yaml or .yml files found in %s", path)
+		if !d.IsDir() && (strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml")) {
+			files = append(files, p)
 		}
-	} else {
-		files = []string{path}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("walk directory: %w", err)
 	}
-
-	var resources []manifest.Resource
-	for _, f := range files {
-		content, err := manifest.ReadFile(f)
-		if err != nil {
-			return nil, err
-		}
-		parsed, err := manifest.Parse(strings.NewReader(content))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f, err)
-		}
-		resources = append(resources, parsed...)
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no .yaml or .yml files found in %s", path)
 	}
-	return resources, nil
+	return files, nil
 }

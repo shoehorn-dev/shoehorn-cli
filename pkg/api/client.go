@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -157,6 +158,14 @@ func (c *Client) do(ctx context.Context, method, path string, body, result any) 
 	return lastErr
 }
 
+// UnansweredError is the failure of a request that went out and got no whole answer: Shoehorn may
+// have done what it asked for. A request that never left fails without it.
+type UnansweredError struct{ Err error }
+
+func (e *UnansweredError) Error() string { return e.Err.Error() }
+
+func (e *UnansweredError) Unwrap() error { return e.Err }
+
 // doOnce executes a single HTTP request attempt.
 func (c *Client) doOnce(ctx context.Context, method, path string, body, result any) error {
 	var reqBody io.Reader
@@ -177,6 +186,9 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body, result a
 	if tok := c.GetToken(); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
+	// The transport calls this from a goroutine of its own.
+	var sent atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }}))
 
 	start := time.Now()
 	resp, err := c.httpClient.Do(req)
@@ -188,6 +200,9 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body, result a
 			zap.Duration("duration", time.Since(start)),
 			zap.Error(err),
 		)
+		if sent.Load() {
+			err = &UnansweredError{Err: err}
+		}
 		return fmt.Errorf("do request: %w", err)
 	}
 	defer resp.Body.Close()
@@ -195,7 +210,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body, result a
 	// Read response body with size limit to prevent DoS from oversized responses
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize+1))
 	if err != nil {
-		return fmt.Errorf("read response: %w", err)
+		return fmt.Errorf("read response: %w", &UnansweredError{Err: err})
 	}
 	if int64(len(respBody)) > maxResponseSize {
 		return fmt.Errorf("response too large (>%d bytes)", maxResponseSize)
@@ -367,13 +382,34 @@ type flatErrorResponse struct {
 	Message string `json:"message"`
 }
 
+// refusedManifestResponse is what the manifest endpoints answer when the manifest itself is wrong.
+type refusedManifestResponse struct {
+	Errors []ManifestValidationError `json:"errors"`
+}
+
+// text is every message on one line, after the field it is about: one from the schema, such as "Does
+// not match pattern", doesn't say which that is.
+func (r refusedManifestResponse) text() string {
+	var messages []string
+	for _, e := range r.Errors {
+		switch {
+		case e.Message == "":
+		case e.Field == "":
+			messages = append(messages, e.Message)
+		default:
+			messages = append(messages, e.Field+": "+e.Message)
+		}
+	}
+	return strings.Join(messages, "; ")
+}
+
 const (
 	maxServerMessage = 500
 	maxServerCode    = 64
 	maxRawBody       = 200
 )
 
-// parseAPIError reads either error envelope the API sends, falling back to the raw body.
+// parseAPIError reads the error envelopes the API sends, falling back to the raw body.
 // Every server string is cleaned before it can reach a terminal.
 func parseAPIError(status int, body []byte) *APIError {
 	var nested ErrorResponse
@@ -388,6 +424,12 @@ func parseAPIError(status int, body []byte) *APIError {
 		}
 		if message != "" || flat.Code != "" {
 			return NewAPIError(status, cleanServerText(message, maxServerMessage), cleanServerText(flat.Code, maxServerCode))
+		}
+	}
+	var refused refusedManifestResponse
+	if err := json.Unmarshal(body, &refused); err == nil {
+		if message := refused.text(); message != "" {
+			return NewAPIError(status, cleanServerText(message, maxServerMessage), "")
 		}
 	}
 	return NewAPIError(status, cleanServerText(string(body), maxRawBody), "")

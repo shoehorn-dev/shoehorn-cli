@@ -3,6 +3,8 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -100,6 +102,10 @@ func TestAddonSync(t *testing.T) {
 		// A 202 that doesn't name its run can't be waited for, and isn't a sync that went well.
 		{"still running, and the run isn't named", 202, `{"running":true}`, nil, `the sync of "jira-sync" has no outcome yet: it is still going, or Shoehorn went down while it ran. See its runs with: shoehorn addon runs jira-sync`},
 		{"refused", 409, `{"error":{"code":"ADDON_SWITCHED_OFF","message":"This addon is switched off."}}`, nil, "This addon is switched off."},
+		// The proxy's own page: Shoehorn went away while it ran the sync.
+		{"cut off by a proxy", 502, "<html>\n<h1>502 Bad Gateway</h1>\n</html>", nil,
+			`the connection to Shoehorn broke before the sync of "jira-sync" ended. It may still be going. See its runs with: shoehorn addon runs jira-sync (sync addon: API error (502)`},
+		{"no room, says Shoehorn itself", 503, `{"error":{"code":"ADDON_BUSY","message":"No room for it."}}`, nil, "sync addon: API error (503/ADDON_BUSY): No room for it."},
 		{"older server", 404, `404 page not found`, nil, "needs Shoehorn 0.8.0"},
 		{"not installed", 404, `{"error":{"code":"NOT_FOUND","message":"Addon is not installed"}}`, nil, "Addon is not installed"},
 	}
@@ -125,6 +131,40 @@ func TestAddonSync(t *testing.T) {
 	}
 }
 
+// Without a proxy in between, the connection itself breaks. One that was never made started nothing,
+// and neither did one that Shoehorn's certificate stopped.
+func TestSyncCutOff(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	defer ts.Close()
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	untrusted := httptest.NewTLSServer(http.NotFoundHandler())
+	defer untrusted.Close()
+	for _, tc := range []struct {
+		name, server string
+		cutOff       bool
+	}{{"broke", ts.URL, true}, {"never made", closed.URL, false}, {"not trusted", untrusted.URL, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := api.NewClient(tc.server).SyncAddon(context.Background(), "jira-sync")
+			if err == nil {
+				t.Fatal("no error")
+			}
+			got := syncCutOff("jira-sync", err)
+			if said := strings.Contains(got.Error(), "broke before the sync"); said != tc.cutOff || !errors.Is(got, err) {
+				t.Fatalf("syncCutOff = %v, want cut off %v and the cause kept", got, tc.cutOff)
+			}
+		})
+	}
+}
+
+// Whoever stopped the command knows that it was stopped.
+func TestSyncCutOff_AnInterruptIsNoBrokenConnection(t *testing.T) {
+	err := fmt.Errorf("sync addon: %w", &api.UnansweredError{Err: context.Canceled})
+	if got := syncCutOff("jira-sync", err); got.Error() != err.Error() {
+		t.Fatalf("syncCutOff = %v, want the error as it is", got)
+	}
+}
+
 // A later Shoehorn can list a run before it has ended. That one isn't the answer yet.
 func TestWaitForSync_WaitsForAnOutcomeItKnows(t *testing.T) {
 	fastSyncWait(t, time.Millisecond, 5*time.Second)
@@ -138,6 +178,19 @@ func TestWaitForSync_WaitsForAnOutcomeItKnows(t *testing.T) {
 	got, err := waitForSync(context.Background(), "jira-sync", &api.AddonSync{AddonRun: api.AddonRun{ID: "r1"}, Running: true}, runs)
 	if err != nil || got.Outcome != "ok" || polls != 3 {
 		t.Fatalf("waitForSync = %+v, %v after %d polls, want ok after 3", got, err, polls)
+	}
+}
+
+// One that is still listed as running when the wait is over has no outcome yet. "Ended as running" would
+// be nonsense, and so would a failure.
+func TestWaitForSync_StillListedAsRunning(t *testing.T) {
+	fastSyncWait(t, time.Millisecond, 30*time.Millisecond)
+	runs := func(context.Context) ([]api.AddonRun, error) {
+		return []api.AddonRun{{ID: "r1", Outcome: api.AddonRunRunning, DurationMs: 61000}}, nil
+	}
+	got, err := waitForSync(context.Background(), "jira-sync", &api.AddonSync{AddonRun: api.AddonRun{ID: "r1"}, Running: true}, runs)
+	if err != nil || !got.Running || got.Outcome != "" {
+		t.Fatalf("waitForSync = %+v, %v, want the sync as it was, still running", got, err)
 	}
 }
 
@@ -220,6 +273,25 @@ func TestAddonRuns_TableSaysHowARunFailed(t *testing.T) {
 			if strings.Contains(row(started), word) {
 				t.Errorf("row %s = %q: it has no reason, but says %q", started, row(started), word)
 			}
+		}
+	}
+}
+
+// Nobody knows when a lost run ended, so "0s" would be made up. A running one has the time it has taken so far.
+func TestAddonRuns_TableOfARunningAndALostRun(t *testing.T) {
+	addonServer(t, http.MethodGet, "/api/v1/marketplace/jira-sync/runs?limit=20", 200, `{"runs":[
+	{"id":"r2","startedBy":"schedule","startedAt":"2026-12-26T10:15:00Z","durationMs":12400,"outcome":"running"},
+	{"id":"r1","startedBy":"schedule","startedAt":"2026-12-26T10:10:00Z","durationMs":0,"outcome":"failed","error":"Shoehorn went down while this sync ran, or couldn't save how it ended.","reason":"lost"}]}`)
+	out, err := runAddonCommand(t, "runs", "jira-sync", "--no-interactive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []*regexp.Regexp{
+		regexp.MustCompile(`10:15:00Z\s+schedule\s+running\s+-\s+12\.4s`),
+		regexp.MustCompile(`10:10:00Z\s+schedule\s+failed\s+lost\s+-\s+-\s+Shoehorn went down`),
+	} {
+		if !want.MatchString(out) {
+			t.Errorf("printed %q, want it to match %s", out, want)
 		}
 	}
 }

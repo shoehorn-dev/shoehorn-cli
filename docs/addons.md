@@ -54,7 +54,7 @@ Needs Shoehorn 0.8.0 and a token with `marketplace:write`.
 
 ## `addon runs`
 
-List an addon's last syncs, newest first. Shoehorn keeps the last 50. The Reason column says how a failed one failed (`threw`, `timed_out`, `crashed` or `reported`) and, when its code let a Shoehorn error through, which kind, as in `threw, UPSTREAM`.
+List an addon's last syncs, newest first. Shoehorn keeps the last 50. A sync that runs now is in the list as `running`. The Reason column says how a failed one failed. `threw`, `timed_out` and `crashed` are the addon's own failures; when its code let a Shoehorn error through, the kind is there too, as in `threw, UPSTREAM`. `reported` is a failure the addon returned itself, its own or the other system's. The others aren't the addon's doing: `stopped` (a restart, a disable or a reload cut it off), `lost` (Shoehorn went down while it ran, or couldn't save how it ended), `no_room` (it got no room to run in time) and `internal` (Shoehorn couldn't run it).
 
 ```bash
 shoehorn addon runs my-addon

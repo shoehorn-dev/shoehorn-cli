@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -39,7 +40,7 @@ owner:
 `
 
 func TestParse_SingleDocument(t *testing.T) {
-	resources, err := Parse(strings.NewReader(singleDoc))
+	resources, _, err := Parse(strings.NewReader(singleDoc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestParse_SingleDocument(t *testing.T) {
 }
 
 func TestParse_MultiDocument(t *testing.T) {
-	resources, err := Parse(strings.NewReader(multiDoc))
+	resources, _, err := Parse(strings.NewReader(multiDoc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +85,7 @@ func TestParse_MultiDocument(t *testing.T) {
 }
 
 func TestParse_EmptyInput(t *testing.T) {
-	resources, err := Parse(strings.NewReader(""))
+	resources, _, err := Parse(strings.NewReader(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,14 +95,14 @@ func TestParse_EmptyInput(t *testing.T) {
 }
 
 func TestParse_InvalidYAML(t *testing.T) {
-	_, err := Parse(strings.NewReader("{{not valid yaml"))
+	_, _, err := Parse(strings.NewReader("{{not valid yaml"))
 	if err == nil {
 		t.Fatal("expected error for invalid YAML")
 	}
 }
 
 func TestParse_MissingServiceID(t *testing.T) {
-	_, err := Parse(strings.NewReader(`schemaVersion: 1
+	_, _, err := Parse(strings.NewReader(`schemaVersion: 1
 service:
   name: No ID
   type: service
@@ -112,7 +113,7 @@ service:
 }
 
 func TestResource_RawYAML(t *testing.T) {
-	resources, err := Parse(strings.NewReader(singleDoc))
+	resources, _, err := Parse(strings.NewReader(singleDoc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +137,7 @@ owner:
   - id: team
     type: team
 `
-	resources, err := Parse(strings.NewReader(input))
+	resources, _, err := Parse(strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ owner:
   - id: team
     type: team
 `
-	resources, err := Parse(strings.NewReader(input))
+	resources, _, err := Parse(strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +182,7 @@ service:
   name: Bad No ID
   type: service
 `
-	_, err := Parse(strings.NewReader(input))
+	_, _, err := Parse(strings.NewReader(input))
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -203,7 +204,7 @@ owner:
 ---
 ---
 `
-	resources, err := Parse(strings.NewReader(input))
+	resources, _, err := Parse(strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +223,7 @@ service:
   tier: high
 lifecycle: production
 `
-	resources, err := Parse(strings.NewReader(doc))
+	resources, _, err := Parse(strings.NewReader(doc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,5 +232,38 @@ lifecycle: production
 	}
 	if resources[0].Tier != "high" || resources[0].Lifecycle != "production" {
 		t.Errorf("Tier = %q, Lifecycle = %q, want high and production", resources[0].Tier, resources[0].Lifecycle)
+	}
+}
+
+// A file for something else, or one with a typo in "service", isn't a manifest. Whoever applies it is told.
+func TestParse_SaysWhichDocumentsAreNoManifests(t *testing.T) {
+	const manifest = "service:\n  id: a\n  name: A\n"
+	for name, tc := range map[string]struct {
+		input     string
+		resources int
+		others    []int
+	}{
+		"only a manifest":        {manifest, 1, nil},
+		"nothing":                {"", 0, nil},
+		"only a comment":         {"# later\n", 0, nil},
+		"an empty map":           {"{}\n", 0, []int{1}},
+		"a typo":                 {"Service:\n  id: a\n", 0, []int{1}},
+		"a service with nothing": {"service:\n", 0, []int{1}},
+		"something else between": {manifest + "---\nkind: Deployment\n---\n# note\n---\nservice:\n  id: b\n---\njobs: {}\n", 2, []int{2, 5}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resources, others, err := Parse(strings.NewReader(tc.input))
+			if err != nil || len(resources) != tc.resources || !slices.Equal(others, tc.others) {
+				t.Errorf("Parse = %d resources, others %v, %v; want %d and %v", len(resources), others, err, tc.resources, tc.others)
+			}
+		})
+	}
+}
+
+// A document that has a service is a manifest, whatever else it leaves out.
+func TestParse_AServiceWithoutAnIDOrName(t *testing.T) {
+	_, _, err := Parse(strings.NewReader("service:\n  type: service\n"))
+	if err == nil || !strings.Contains(err.Error(), "document 1: manifest missing required field: service.id") {
+		t.Errorf("err = %v, want one that says what is missing", err)
 	}
 }

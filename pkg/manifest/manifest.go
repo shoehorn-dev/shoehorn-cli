@@ -31,7 +31,7 @@ type Resource struct {
 // manifestDoc matches the Shoehorn manifest YAML structure.
 type manifestDoc struct {
 	SchemaVersion int `yaml:"schemaVersion"`
-	Service       struct {
+	Service       *struct {
 		ID          string `yaml:"id"`
 		Name        string `yaml:"name"`
 		Type        string `yaml:"type"`
@@ -45,21 +45,21 @@ type manifestDoc struct {
 
 // Parse reads YAML from r and returns parsed resources.
 // Supports multi-document YAML (documents separated by ---).
-// Empty documents are silently skipped.
-func Parse(r io.Reader) ([]Resource, error) {
+// Empty documents are silently skipped. others are the numbers of those that have something in them
+// and no service: they aren't manifests.
+func Parse(r io.Reader) (resources []Resource, others []int, err error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
-		return nil, fmt.Errorf("read manifest: %w", err)
+		return nil, nil, fmt.Errorf("read manifest: %w", err)
 	}
 
 	if len(bytes.TrimSpace(data)) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// Split on --- for multi-document support
 	docs := splitYAMLDocuments(string(data))
 
-	var resources []Resource
 	docNum := 0
 	for _, doc := range docs {
 		trimmed := strings.TrimSpace(doc)
@@ -68,18 +68,22 @@ func Parse(r io.Reader) ([]Resource, error) {
 		}
 		docNum++
 
-		var m manifestDoc
+		var m *manifestDoc
 		if err := yaml.Unmarshal([]byte(trimmed), &m); err != nil {
-			return nil, fmt.Errorf("document %d: parse manifest YAML: %w", docNum, err)
+			return nil, nil, fmt.Errorf("document %d: parse manifest YAML: %w", docNum, err)
 		}
 
-		// Skip empty documents (parsed but no content)
-		if m.Service.ID == "" && m.Service.Name == "" {
+		// Nothing in it but comments
+		if m == nil {
+			continue
+		}
+		if m.Service == nil {
+			others = append(others, docNum)
 			continue
 		}
 
 		if m.Service.ID == "" {
-			return nil, fmt.Errorf("document %d: manifest missing required field: service.id", docNum)
+			return nil, nil, fmt.Errorf("document %d: manifest missing required field: service.id", docNum)
 		}
 
 		// Description can be at service level or top level
@@ -100,7 +104,7 @@ func Parse(r io.Reader) ([]Resource, error) {
 		})
 	}
 
-	return resources, nil
+	return resources, others, nil
 }
 
 // maxManifestFileSize is the maximum allowed manifest file size (10 MB).

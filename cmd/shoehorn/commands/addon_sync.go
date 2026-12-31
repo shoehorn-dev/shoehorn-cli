@@ -39,7 +39,7 @@ func runAddonSync(cmd *cobra.Command, args []string) error {
 	result, spinErr := tui.RunSpinner(fmt.Sprintf("Syncing %q...", slug), func() (any, error) {
 		sync, err := client.SyncAddon(cmd.Context(), slug)
 		if err != nil {
-			return nil, err
+			return nil, syncCutOff(slug, err)
 		}
 		return waitForSync(cmd.Context(), slug, sync, func(ctx context.Context) ([]api.AddonRun, error) {
 			return client.ListAddonRuns(ctx, slug, maxAddonRuns)
@@ -50,8 +50,8 @@ func runAddonSync(cmd *cobra.Command, args []string) error {
 	}
 	sync := result.(*api.AddonSync)
 	if sync.Running {
-		// Its outcome isn't known, and a pipeline can't go on as if it were good. A sync that was
-		// running when Shoehorn crashed is never listed, so this is that case too.
+		// Its outcome isn't known, and a pipeline can't go on as if it were good. Shoehorn lists a
+		// sync it went down in as failed (lost), unless it couldn't store that the sync started.
 		cmd.SilenceUsage = true
 		return fmt.Errorf("the sync of %q has no outcome yet%s: it is still going, or Shoehorn went down while it ran. See its runs with: shoehorn addon runs %s",
 			slug, runName(sync.ID), slug)
@@ -90,9 +90,22 @@ func runAddonSync(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// How a sync that is still running is waited for. Shoehorn answers after 20 seconds and ends a
-// sync within 40 of its start, so the run is in the list well inside syncPollFor. Tests shorten
-// both.
+// syncCutOff says what may have become of a sync whose request broke off: Shoehorn starts it before it
+// answers. That is a request that went out and got no answer, or a proxy's failure, which has none of
+// Shoehorn's codes. Any other error, and that of a command someone stopped, comes back as it is.
+func syncCutOff(slug string, err error) error {
+	var apiErr *api.APIError
+	var unanswered *api.UnansweredError
+	proxys := errors.As(err, &apiErr) && apiErr.Code == "" && apiErr.StatusCode >= http.StatusInternalServerError
+	if !proxys && !errors.As(err, &unanswered) || errors.Is(err, context.Canceled) {
+		return err
+	}
+	return fmt.Errorf("the connection to Shoehorn broke before the sync of %q ended. It may still be going. See its runs with: shoehorn addon runs %s (%w)", slug, slug, err)
+}
+
+// How a sync that is still running is waited for. Shoehorn answers after 20 seconds, ends a sync
+// within 40 of its start and gives one up as lost after 60, so how it ended is in the list inside
+// syncPollFor. Tests shorten both.
 var (
 	syncPollEvery = 2 * time.Second
 	syncPollFor   = 45 * time.Second
@@ -102,9 +115,9 @@ var (
 const maxAddonRuns = 50
 
 // waitForSync returns sync when it has ended. One that is still running is waited for: Shoehorn
-// named its run, and the run is in the addon's list when the sync has ended. A sync that isn't
-// listed after syncPollFor comes back as it is, still running. One listed with an outcome this CLI
-// doesn't know may not have ended: it is waited for too, and then comes back as it was listed.
+// named its run, and the addon's list says how it ended. A sync that isn't listed after syncPollFor,
+// or is still listed as running, comes back as it is, still running. One listed with an outcome this
+// CLI doesn't know may not have ended: it is waited for too, and then comes back as it was listed.
 //
 // A poll that fails for a reason that passes is asked again until the time is up: the sync goes
 // on whatever happens to the listing, and an API that restarts in the middle is back within the
@@ -136,7 +149,7 @@ func waitForSync(ctx context.Context, slug string, sync *api.AddonSync, runs fun
 			lastErr = err
 		}
 		for _, run := range listed {
-			if run.ID != sync.ID {
+			if run.ID != sync.ID || run.Outcome == api.AddonRunRunning {
 				continue
 			}
 			seen = &api.AddonSync{AddonRun: run}
@@ -236,7 +249,11 @@ func runAddonRuns(cmd *cobra.Command, args []string) error {
 		if reason == "" {
 			reason = "-"
 		}
-		rows[i] = []string{addonLine(toSeconds(run.StartedAt)), addonLine(startedBy), addonLine(run.Outcome), reason, runDuration(run.DurationMs), items, addonLine(firstLine(details))}
+		duration := runDuration(run.DurationMs)
+		if run.Reason == api.AddonRunLost {
+			duration = "-"
+		}
+		rows[i] = []string{addonLine(toSeconds(run.StartedAt)), addonLine(startedBy), addonLine(run.Outcome), reason, duration, items, addonLine(firstLine(details))}
 	}
 	ui.RenderTable([]string{"Started", "By", "Outcome", "Reason", "Duration", "Items", "Details"}, rows)
 	return nil
