@@ -38,6 +38,7 @@ type APIError struct {
 	StatusCode int    // HTTP status code (e.g., 404, 500)
 	Message    string // Human-readable error message
 	Code       string // Machine-readable error code from API (optional)
+	Reason     string // What is behind the code, such as how an addon failed (optional)
 }
 
 // Error implements the error interface.

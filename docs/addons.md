@@ -76,6 +76,20 @@ shoehorn addon changes my-addon --limit 100 --output json
 
 Needs Shoehorn 0.8.0 and a token with `marketplace:write`.
 
+## `addon read`
+
+Ask an installed addon a question and print the answer as JSON. The addon names the questions it answers, its reads, in its manifest. Without a read, the command lists the ones there are and their parameters.
+
+```bash
+shoehorn addon read my-addon
+shoehorn addon read my-addon open-issues --param project=PAY
+shoehorn addon read my-addon open-issues --param project=PAY | jq '.[].key'
+```
+
+The addon runs to answer, with its own credentials, and it can't change anything in Shoehorn meanwhile. An answer is at most 64 KB. What an answer can hold is up to the addon, and it can be more than you could see in the system it reads from. The audit log records who asked what, without the parameters' values.
+
+Needs Shoehorn 0.8.0. Asking takes the `marketplace:user` role or one that manages addons; an API key needs `marketplace:call` or `marketplace:write`, and `marketplace:read` to list the reads.
+
 ## `addon reload`
 
 Load every enabled addon again. Use it when addons show status `not_loaded`

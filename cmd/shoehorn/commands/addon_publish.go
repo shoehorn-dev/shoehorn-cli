@@ -205,6 +205,9 @@ func permissionLines(permissions []string) []string {
 		if p == "docs:write" {
 			lines[i] += " (write documents that everyone who can sign in can read)"
 		}
+		if strings.HasPrefix(p, "read:") {
+			lines[i] += " (a question people and AI agents can ask it)"
+		}
 	}
 	return lines
 }

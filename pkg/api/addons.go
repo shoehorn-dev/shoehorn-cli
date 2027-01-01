@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 )
 
@@ -297,6 +299,70 @@ func (c *Client) ListItemChanges(ctx context.Context, slug string, limit int) ([
 		return nil, false, fmt.Errorf("list changes: %w", err)
 	}
 	return resp.Changes, resp.HasMore, nil
+}
+
+// AddonRead is one question an addon answers, as its manifest names it.
+type AddonRead struct {
+	Name        string           `json:"name" yaml:"name"`
+	Description string           `json:"description" yaml:"description"`
+	Params      []AddonReadParam `json:"params" yaml:"params"`
+}
+
+// AddonReadParam is one parameter of a read. Every value is text.
+type AddonReadParam struct {
+	Name        string `json:"name" yaml:"name"`
+	Description string `json:"description" yaml:"description"`
+	Required    bool   `json:"required" yaml:"required"`
+}
+
+// ListAddonReads returns what an addon can be asked, by name. An addon that names nothing gives an
+// empty list, and so does a server older than 0.8.0.
+func (c *Client) ListAddonReads(ctx context.Context, slug string) ([]AddonRead, error) {
+	var item struct {
+		Manifest struct {
+			Addon struct {
+				Reads map[string]struct {
+					Description string                    `json:"description"`
+					Params      map[string]AddonReadParam `json:"params"`
+				} `json:"reads"`
+			} `json:"addon"`
+		} `json:"manifest"`
+	}
+	if err := c.Get(ctx, "/api/v1/marketplace/"+url.PathEscape(slug), &item); err != nil {
+		return nil, fmt.Errorf("list an addon's reads: %w", err)
+	}
+	named := item.Manifest.Addon.Reads
+	reads := make([]AddonRead, 0, len(named))
+	for _, name := range slices.Sorted(maps.Keys(named)) {
+		params := make([]AddonReadParam, 0, len(named[name].Params))
+		for _, param := range slices.Sorted(maps.Keys(named[name].Params)) {
+			p := named[name].Params[param]
+			p.Name = param
+			params = append(params, p)
+		}
+		reads = append(reads, AddonRead{Name: name, Description: named[name].Description, Params: params})
+	}
+	return reads, nil
+}
+
+// AskAddon asks an installed addon one of its reads and returns the answer, which is any JSON.
+func (c *Client) AskAddon(ctx context.Context, slug, read string, params map[string]string) (json.RawMessage, error) {
+	query := make(url.Values, len(params))
+	for name, value := range params {
+		query.Set(name, value)
+	}
+	path := fmt.Sprintf("/api/v1/marketplace/%s/reads/%s", url.PathEscape(slug), url.PathEscape(read))
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var resp struct {
+		Answer json.RawMessage `json:"answer"`
+	}
+	// Once: every try runs the addon, and one that threw throws again.
+	if err := c.doOnce(ctx, http.MethodGet, path, nil, &resp); err != nil {
+		return nil, fmt.Errorf("ask addon: %w", err)
+	}
+	return resp.Answer, nil
 }
 
 // DisableAddon disables an addon without uninstalling.

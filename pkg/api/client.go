@@ -372,6 +372,7 @@ type ErrorResponse struct {
 	Error struct {
 		Message string `json:"message"`
 		Code    string `json:"code,omitempty"`
+		Reason  string `json:"reason,omitempty"`
 	} `json:"error"`
 }
 
@@ -414,7 +415,9 @@ const (
 func parseAPIError(status int, body []byte) *APIError {
 	var nested ErrorResponse
 	if err := json.Unmarshal(body, &nested); err == nil && (nested.Error.Message != "" || nested.Error.Code != "") {
-		return NewAPIError(status, cleanServerText(nested.Error.Message, maxServerMessage), cleanServerText(nested.Error.Code, maxServerCode))
+		apiErr := NewAPIError(status, cleanServerText(nested.Error.Message, maxServerMessage), cleanServerText(nested.Error.Code, maxServerCode))
+		apiErr.Reason = cleanServerText(nested.Error.Reason, maxServerCode)
+		return apiErr
 	}
 	var flat flatErrorResponse
 	if err := json.Unmarshal(body, &flat); err == nil {
