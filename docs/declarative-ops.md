@@ -12,6 +12,10 @@ cat service.yaml | shoehorn apply -f -      # from stdin
 shoehorn apply -f service.yaml -o json      # JSON output
 ```
 
+A YAML document without a `service` isn't a manifest. `apply` and `diff` skip it and name it on stderr. They fail when that leaves nothing.
+
+`apply` goes on after a manifest that fails, and exits with an error at the end. If your login runs out, it stops there, and the output lists what it had applied.
+
 ## `diff`
 
 Compare local manifests against remote state (read-only, no changes made).

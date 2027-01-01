@@ -10,7 +10,7 @@ import (
 )
 
 const fourChanges = `{"changes":[
-	{"id":"c4","change":"uninstalled","at":"2026-12-28T10:03:00Z","by":"ada@example.com","byType":"user","slug":"jira-sync","entitiesRemoved":42,"secretsRemoved":1},
+	{"id":"c4","change":"uninstalled","at":"2026-12-28T10:03:00Z","by":"ada@example.com","byType":"user","slug":"jira-sync","entitiesRemoved":42,"documentsRemoved":7,"secretsRemoved":1},
 	{"id":"c3","change":"secret_set","at":"2026-12-28T10:02:00Z","by":"ci@example.com","byType":"api","slug":"jira-sync","secretKey":"api_token"},
 	{"id":"c2","change":"configured","at":"2026-12-28T10:01:00Z","by":"ada@example.com","byType":"user","slug":"jira-sync","configKeys":["url","project"],"moreConfigKeys":3},
 	{"id":"c1","change":"published","at":"2026-12-28T10:00:00.123Z","by":"ada@example.com","byType":"user","slug":"jira-sync","version":"1.1.0","previousVersion":"1.0.0",
@@ -23,7 +23,7 @@ func TestAddonChanges_Table(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"2026-12-28T10:00:00Z", "published", "1.0.0 to 1.1.0; code 0123456789ab; adds entities:write",
-		"url, project and 3 more", "secret set", "ci@example.com (API key)", "api_token", "entities removed: 42; secrets removed: 1"} {
+		"url, project and 3 more", "secret set", "ci@example.com (API key)", "api_token", "entities removed: 42; documents removed: 7; secrets removed: 1"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("printed %q, want %q in it", out, want)
 		}

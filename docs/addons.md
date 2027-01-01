@@ -29,7 +29,9 @@ shoehorn addon install my-addon
 shoehorn addon uninstall my-addon
 ```
 
-From Shoehorn 0.8.0, uninstalling deletes the addon's secrets and the catalog entities it wrote. Installing it again and letting it sync writes the entities back. The CLI asks before it uninstalls; without a terminal, as in CI, pass `--yes`.
+From Shoehorn 0.8.0, `addon install` lists what the addon may do, such as the hosts it can call, and asks before it installs. `--yes` skips the question. Without a terminal, as in CI, it prints the list and installs.
+
+From Shoehorn 0.8.0, uninstalling deletes the addon's secrets and the catalog entities and documents it wrote. Installing it again and letting it sync writes them back. The CLI asks before it uninstalls; without a terminal, as in CI, pass `--yes`.
 
 ## `addon enable` / `addon disable`
 
@@ -54,7 +56,7 @@ Needs Shoehorn 0.8.0 and a token with `marketplace:write`.
 
 ## `addon runs`
 
-List an addon's last syncs, newest first. Shoehorn keeps the last 50. The Reason column says how a failed one failed (`threw`, `timed_out`, `crashed` or `reported`) and, when its code let a Shoehorn error through, which kind, as in `threw, UPSTREAM`.
+List an addon's last syncs, newest first. Shoehorn keeps the last 50. A sync that runs now is in the list as `running`. The Reason column says how a failed one failed. `threw`, `timed_out` and `crashed` are the addon's own failures; when its code let a Shoehorn error through, the kind is there too, as in `threw, UPSTREAM`. `reported` is a failure the addon returned itself, its own or the other system's. The others aren't the addon's doing: `stopped` (a restart, a disable or a reload cut it off), `lost` (Shoehorn went down while it ran, or couldn't save how it ended), `no_room` (it got no room to run in time) and `internal` (Shoehorn couldn't run it).
 
 ```bash
 shoehorn addon runs my-addon
@@ -73,6 +75,20 @@ shoehorn addon changes my-addon --limit 100 --output json
 ```
 
 Needs Shoehorn 0.8.0 and a token with `marketplace:write`.
+
+## `addon read`
+
+Ask an installed addon a question and print the answer as JSON. The addon names the questions it answers, its reads, in its manifest. Without a read, the command lists the ones there are and their parameters.
+
+```bash
+shoehorn addon read my-addon
+shoehorn addon read my-addon open-issues --param project=PAY
+shoehorn addon read my-addon open-issues --param project=PAY | jq '.[].key'
+```
+
+The addon runs to answer, with its own credentials, and it can't change anything in Shoehorn meanwhile. An answer is at most 64 KB. What an answer can hold is up to the addon, and it can be more than you could see in the system it reads from. The audit log records who asked what, without the parameters' values.
+
+Needs Shoehorn 0.8.0. Asking takes the `marketplace:user` role or one that manages addons; an API key needs `marketplace:call` or `marketplace:write`, and `marketplace:read` to list the reads.
 
 ## `addon reload`
 
@@ -180,6 +196,8 @@ shoehorn addon publish --accept-permissions 'entities:write,https://api.example.
 ```
 
 Keep that list in your pipeline: a later version that asks for more fails there until someone adds the new permission to it.
+
+A first publish doesn't ask. It installs the addon and lists what the addon may do.
 
 If the manifest asks for higher limits than this Shoehorn allows, the addon is published and runs with the lower ones. The CLI lists them.
 

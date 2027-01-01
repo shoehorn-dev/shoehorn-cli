@@ -133,10 +133,10 @@ func printValidateResult(w io.Writer, res *api.AddonValidateResult, toAccept *ap
 	lines := []string{fmt.Sprintf("Ready to publish: %q %s %s.", res.Slug, res.Version, what)}
 	if toAccept != nil {
 		lines = append(lines, "Publishing asks you to accept these permissions:")
+		lines = append(lines, permissionLines(toAccept.Added)...)
 		shown := make([]string, len(toAccept.Added))
 		for i, permission := range toAccept.Added {
 			shown[i] = addonLine(permission)
-			lines = append(lines, "  - "+shown[i])
 		}
 		lines = append(lines, fmt.Sprintf("In a pipeline, publish with --accept-permissions '%s'.", acceptValue(shown)))
 	}

@@ -2,6 +2,7 @@ package create
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/shoehorn-dev/shoehorn-cli/cmd/shoehorn/commands"
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/api"
@@ -68,6 +69,12 @@ func runCreateEntity(cmd *cobra.Command, _ []string) error {
 		tui.LabelStyle.Render("ID"), resp.Entity.ServiceID,
 		tui.LabelStyle.Render("Type"), resp.Entity.Type,
 	)
+	if resp.Team != nil && resp.Team.Skipped() == "" {
+		body += fmt.Sprintf("\n%s  %s", tui.LabelStyle.Render("Team"), resp.Team.Status)
+	}
 	fmt.Println(tui.SuccessBox("Entity Created", body))
+	if why := resp.Team.Skipped(); why != "" {
+		fmt.Fprintf(os.Stderr, "The team wasn't changed: %s\n", why)
+	}
 	return nil
 }

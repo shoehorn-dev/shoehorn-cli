@@ -111,7 +111,9 @@ func runAddonList(cmd *cobra.Command, _ []string) error {
 // or a dash when nothing has synced or the server doesn't say.
 func lastSyncText(syncStatus, reason, code string, items *int64) string {
 	switch syncStatus {
-	case "ok":
+	case "", "pending":
+		return "-"
+	case api.AddonRunOK:
 		if items == nil {
 			return "ok"
 		}
@@ -125,7 +127,7 @@ func lastSyncText(syncStatus, reason, code string, items *int64) string {
 		}
 		return "failed"
 	}
-	return "-"
+	return addonLine(syncStatus)
 }
 
 // errAddonNotInstalled is the status of an addon nobody installed. The status route answers such
@@ -161,6 +163,9 @@ func addStoredFacts(ctx context.Context, client *api.Client, slug string, status
 	}
 	if status.LastSyncAt == "" {
 		status.LastSyncAt = inst.LastSyncAt
+	}
+	if status.LastSuccessAt == "" {
+		status.LastSuccessAt = inst.LastSuccessAt
 	}
 	return nil
 }
@@ -279,6 +284,9 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 		}
 		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Last Sync", Value: lastSync})
 	}
+	if status.LastSuccessAt != "" && status.SyncStatus != api.AddonRunOK {
+		sections[0].Fields = append(sections[0].Fields, tui.Field{Label: "Last OK Sync", Value: addonLine(status.LastSuccessAt)})
+	}
 	if status.LastError != "" {
 		sections[0].Fields = append(sections[0].Fields,
 			tui.Field{Label: "Last Error", Value: tui.ErrorStyle.Render(addonLine(status.LastError))})
@@ -293,8 +301,12 @@ func runAddonStatus(cmd *cobra.Command, args []string) error {
 var addonInstallCmd = &cobra.Command{
 	Use:   "install <slug>",
 	Short: "Install an addon from the marketplace",
-	Args:  cobra.ExactArgs(1),
-	RunE:  runAddonInstall,
+	Long: `Install an addon from the marketplace.
+
+Lists what the addon may do and asks before it installs. --yes skips the question. Without a
+terminal, as in CI, it lists them and installs.`,
+	Args: cobra.ExactArgs(1),
+	RunE: runAddonInstall,
 }
 
 func runAddonInstall(cmd *cobra.Command, args []string) error {
@@ -302,6 +314,15 @@ func runAddonInstall(cmd *cobra.Command, args []string) error {
 	client, err := api.NewClientFromConfig(api.WithLogger(Logger))
 	if err != nil {
 		return err
+	}
+
+	goOn, err := confirmInstall(cmd, client, slug)
+	if err != nil {
+		return err
+	}
+	if !goOn {
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Cancelled.") // terminal output; nothing to do if stdout is gone
+		return nil
 	}
 
 	result, spinErr := tui.RunSpinner(fmt.Sprintf("Installing %q...", slug), func() (any, error) {
@@ -318,6 +339,32 @@ func runAddonInstall(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// confirmInstall lists what the addon may do and asks whether to install it. An addon that isn't
+// there is left to the install, which says so. Servers before 0.8.0 don't say what an addon may do.
+func confirmInstall(cmd *cobra.Command, client *api.Client, slug string) (bool, error) {
+	item, err := client.GetMarketplaceItem(cmd.Context(), slug)
+	var refused *api.APIError
+	if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read what addon %q may do: %w", slug, err)
+	}
+	if len(item.Permissions) == 0 {
+		return true, nil
+	}
+	w := cmd.ErrOrStderr()
+	_, _ = fmt.Fprintf(w, "Addon %q may use:\n", slug) // terminal output; nothing to do if stderr is gone
+	for _, line := range permissionLines(item.Permissions) {
+		_, _ = fmt.Fprintln(w, line)
+	}
+	reader := publishPromptInput()
+	if reader == nil {
+		return true, nil
+	}
+	return tui.Confirm("Install it?", YesFlag(), reader)
+}
+
 // ─── addon uninstall ────────────────────────────────────────────────────────
 
 // uninstallPromptInput is where addon uninstall reads its yes or no. Nil means there is nobody
@@ -332,8 +379,8 @@ var uninstallPromptInput = func() io.Reader {
 var addonUninstallCmd = &cobra.Command{
 	Use:   "uninstall <slug>",
 	Short: "Uninstall an addon",
-	Long: `Uninstall an addon. This deletes its secrets and the catalog entities it wrote.
-Installing it again and letting it sync writes the entities back.
+	Long: `Uninstall an addon. This deletes its secrets and the catalog entities and
+documents it wrote. Installing it again and letting it sync writes them back.
 
 Asks first; --yes skips the question.`,
 	Args: cobra.ExactArgs(1),
@@ -343,7 +390,7 @@ Asks first; --yes skips the question.`,
 func runAddonUninstall(cmd *cobra.Command, args []string) error {
 	slug := args[0]
 	confirmed, err := tui.Confirm(
-		fmt.Sprintf("Uninstall %q? This deletes its secrets and the catalog entities it wrote.", slug),
+		fmt.Sprintf("Uninstall %q? This deletes its secrets and the catalog entities and documents it wrote.", slug),
 		YesFlag(),
 		uninstallPromptInput(),
 	)

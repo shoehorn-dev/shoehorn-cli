@@ -3,6 +3,7 @@ package testutil
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/api"
 )
@@ -44,6 +45,8 @@ type MockClient struct {
 	SyncAddonFunc            func(ctx context.Context, slug string) (*api.AddonSync, error)
 	ListAddonRunsFunc        func(ctx context.Context, slug string, limit int) ([]api.AddonRun, error)
 	ListItemChangesFunc      func(ctx context.Context, slug string, limit int) ([]api.ItemChange, bool, error)
+	ListAddonReadsFunc       func(ctx context.Context, slug string) ([]api.AddonRead, error)
+	AskAddonFunc             func(ctx context.Context, slug, read string, params map[string]string) (json.RawMessage, error)
 	RetireItemFunc           func(ctx context.Context, slug string) (*api.ItemState, error)
 	RestoreItemFunc          func(ctx context.Context, slug string) (*api.ItemState, error)
 	ListRetiredItemsFunc     func(ctx context.Context, kind string) ([]*api.MarketplaceItem, error)
@@ -265,6 +268,20 @@ func (m *MockClient) ListItemChanges(ctx context.Context, slug string, limit int
 		panic("MockClient.ListItemChangesFunc not set")
 	}
 	return m.ListItemChangesFunc(ctx, slug, limit)
+}
+
+func (m *MockClient) ListAddonReads(ctx context.Context, slug string) ([]api.AddonRead, error) {
+	if m.ListAddonReadsFunc == nil {
+		panic("MockClient.ListAddonReadsFunc not set")
+	}
+	return m.ListAddonReadsFunc(ctx, slug)
+}
+
+func (m *MockClient) AskAddon(ctx context.Context, slug, read string, params map[string]string) (json.RawMessage, error) {
+	if m.AskAddonFunc == nil {
+		panic("MockClient.AskAddonFunc not set")
+	}
+	return m.AskAddonFunc(ctx, slug, read, params)
 }
 
 func (m *MockClient) ListAddonRuns(ctx context.Context, slug string, limit int) ([]api.AddonRun, error) {

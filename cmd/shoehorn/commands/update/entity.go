@@ -2,6 +2,7 @@ package update
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/shoehorn-dev/shoehorn-cli/cmd/shoehorn/commands"
 	"github.com/shoehorn-dev/shoehorn-cli/pkg/api"
@@ -71,6 +72,12 @@ func runUpdateEntity(cmd *cobra.Command, args []string) error {
 		tui.LabelStyle.Render("ID"), resp.Entity.ServiceID,
 		tui.LabelStyle.Render("Type"), resp.Entity.Type,
 	)
+	if resp.Team != nil && resp.Team.Skipped() == "" {
+		body += fmt.Sprintf("\n%s  %s", tui.LabelStyle.Render("Team"), resp.Team.Status)
+	}
 	fmt.Println(tui.SuccessBox("Entity Updated", body))
+	if why := resp.Team.Skipped(); why != "" {
+		fmt.Fprintf(os.Stderr, "The team wasn't changed: %s\n", why)
+	}
 	return nil
 }

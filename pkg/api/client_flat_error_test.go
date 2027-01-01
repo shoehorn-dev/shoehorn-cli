@@ -231,3 +231,39 @@ func TestClient_FlatErrorEnvelopeProperty(t *testing.T) {
 		}
 	})
 }
+
+// A refused manifest is answered with a list. Its messages are what a person needs; the place is
+// added only for an entry of a list, where the message doesn't say which one.
+func TestParseAPIError_RefusedManifest(t *testing.T) {
+	for name, tc := range map[string]struct{ body, want string }{
+		"one": {
+			`{"errors":[{"field":"owner","message":"At least one owner is required"}],"success":false,"valid":false}`,
+			"owner: At least one owner is required",
+		},
+		// Two of the API's checks write a place in a list in two ways.
+		"several": {
+			`{"errors":[{"field":"relations.0.target","message":"Does not match pattern '^x$'"},{"field":"links[0].url","message":"Link URL must be a path","value":"x"}],"valid":false}`,
+			"relations.0.target: Does not match pattern '^x$'; links[0].url: Link URL must be a path",
+		},
+		"about no field": {`{"errors":[{"message":"No"}],"valid":false}`, "No"},
+		"a message that drives the terminal": {
+			`{"errors":[{"field":"tags[0]","message":"no\u001b[2J\nsuch tag"}],"valid":false}`,
+			"tags[0]: no[2J such tag",
+		},
+		"an empty list":      {`{"errors":[],"valid":false}`, `{"errors":[],"valid":false}`},
+		"an empty message":   {`{"errors":[{"field":"owner"}]}`, `{"errors":[{"field":"owner"}]}`},
+		"a list of no kind":  {`{"errors":["x"]}`, `{"errors":["x"]}`},
+		"an envelope counts": {`{"error":{"message":"No"},"errors":[{"message":"other"}]}`, "No"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := parseAPIError(http.StatusBadRequest, []byte(tc.body))
+			if got.Message != tc.want || !errors.Is(got, ErrValidation) {
+				t.Errorf("message = %q, want %q", got.Message, tc.want)
+			}
+		})
+	}
+	long := parseAPIError(http.StatusBadRequest, []byte(`{"errors":[{"message":"`+strings.Repeat("x", 2*maxServerMessage)+`"}]}`))
+	if n := len([]rune(long.Message)); n > maxServerMessage+len("... (truncated)") {
+		t.Errorf("a long list is %d characters", n)
+	}
+}

@@ -194,3 +194,25 @@ func TestPatch_SendsCorrectMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The answer to a team manifest says what became of the team, and a skipped one has a reason a
+// person can act on. A Shoehorn before 0.8.0 says nothing about teams.
+func TestManifestTeam_Skipped(t *testing.T) {
+	for answer, want := range map[string]string{
+		`{"success":true}`:                                           "",
+		`{"team":{"status":"created"}}`:                              "",
+		`{"team":{"status":"updated"}}`:                              "",
+		`{"team":{"status":"skipped","reason":"no_permission"}}`:     "you may not manage teams (an API key needs admin:write)",
+		`{"team":{"status":"skipped","reason":"managed_elsewhere"}}`: "it is managed in the UI, in Terraform or by your identity provider",
+		`{"team":{"status":"skipped","reason":"name_taken"}}`:        "another team has this name",
+		`{"team":{"status":"skipped","reason":"something_new"}}`:     "something_new",
+	} {
+		var resp ManifestEntityResponse
+		if err := json.Unmarshal([]byte(answer), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if got := resp.Team.Skipped(); got != want {
+			t.Errorf("%s: Skipped() = %q, want %q", answer, got, want)
+		}
+	}
+}

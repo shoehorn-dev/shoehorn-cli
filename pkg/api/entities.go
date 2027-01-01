@@ -468,6 +468,32 @@ type ManifestEntityResponse struct {
 		CreatedAt   string `json:"createdAt"`
 		UpdatedAt   string `json:"updatedAt"`
 	} `json:"entity"`
+	// Team is there for a manifest of type team, from Shoehorn 0.8.0.
+	Team *ManifestTeam `json:"team,omitempty" yaml:"team,omitempty"`
+}
+
+// ManifestTeam is what became of the team of a team manifest.
+type ManifestTeam struct {
+	Status string `json:"status" yaml:"status"` // created, updated or skipped
+	Reason string `json:"reason,omitempty" yaml:"reason,omitempty"`
+}
+
+// Skipped says in words why the team wasn't written. It is empty when it was, or when the manifest
+// has no team.
+func (t *ManifestTeam) Skipped() string {
+	if t == nil || t.Status != "skipped" {
+		return ""
+	}
+	switch t.Reason {
+	case "no_permission":
+		return "you may not manage teams (an API key needs admin:write)"
+	case "managed_elsewhere":
+		return "it is managed in the UI, in Terraform or by your identity provider"
+	case "name_taken":
+		return "another team has this name"
+	default:
+		return t.Reason
+	}
 }
 
 // manifestEntityRequest is the request body for create/update entity.

@@ -1,6 +1,9 @@
 package api
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+)
 
 // CatalogWriter defines write operations on catalog entities.
 type CatalogWriter interface {
@@ -49,6 +52,8 @@ type AddonClient interface {
 	SyncAddon(ctx context.Context, slug string) (*AddonSync, error)
 	ListAddonRuns(ctx context.Context, slug string, limit int) ([]AddonRun, error)
 	ListItemChanges(ctx context.Context, slug string, limit int) ([]ItemChange, bool, error)
+	ListAddonReads(ctx context.Context, slug string) ([]AddonRead, error)
+	AskAddon(ctx context.Context, slug, read string, params map[string]string) (json.RawMessage, error)
 	DisableAddon(ctx context.Context, slug string) error
 	RetireItem(ctx context.Context, slug string) (*ItemState, error)
 	RestoreItem(ctx context.Context, slug string) (*ItemState, error)

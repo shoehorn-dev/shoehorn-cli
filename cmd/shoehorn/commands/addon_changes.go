@@ -111,6 +111,9 @@ func changeDetails(c api.ItemChange) string {
 	if c.EntitiesRemoved > 0 {
 		parts = append(parts, fmt.Sprintf("entities removed: %d", c.EntitiesRemoved))
 	}
+	if c.DocumentsRemoved > 0 {
+		parts = append(parts, fmt.Sprintf("documents removed: %d", c.DocumentsRemoved))
+	}
 	if c.SecretsRemoved > 0 {
 		parts = append(parts, fmt.Sprintf("secrets removed: %d", c.SecretsRemoved))
 	}
